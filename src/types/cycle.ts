@@ -68,6 +68,7 @@ export interface UserSettings {
   lastBackupAt?: string; // ISO timestamp of last manual iCloud/Files backup
   backupSnoozedUntil?: string; // ISO timestamp if user tapped Later
   onboardingCompleted: boolean;
+  namePromptCompleted?: boolean;
 }
 
 export interface CyclePrediction {

@@ -64,6 +64,7 @@ export const App: React.FC = () => {
   const [showRangeEditor, setShowRangeEditor] = useState(false);
   const [rangePromptMin, setRangePromptMin] = useState<number>(26);
   const [rangePromptMax, setRangePromptMax] = useState<number>(30);
+  const [namePromptDraft, setNamePromptDraft] = useState('');
   const [aiDailyTip, setAiDailyTip] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const weekStripRef = useRef<HTMLDivElement>(null);
@@ -816,6 +817,78 @@ export const App: React.FC = () => {
                     }}
                   >
                     Save range
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {/* Prompt user to type their name when blank/default Friend after setup or migration */}
+      {settings.onboardingCompleted &&
+        !showOnboarding &&
+        !showRangeEditor &&
+        (settings.cycleLengthRangeConfigured || settings.goal === 'track_pregnancy') &&
+        !settings.namePromptCompleted &&
+        (!settings.displayName.trim() || settings.displayName.trim().toLowerCase() === 'friend') && (
+          <div
+            className="sheet-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="What should Kuhu call you?"
+          >
+            <div className="sheet-panel">
+              <div className="sheet-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <MascotCompanion phase={prediction.currentPhase} size={40} mood="happy" />
+                  <div>
+                    <h2 className="section-heading" style={{ margin: 0 }}>
+                      What should Kuhu call you?
+                    </h2>
+                    <p className="section-sub">Stays 100% private on your phone only</p>
+                  </div>
+                </div>
+              </div>
+              <div className="sheet-body">
+                <label className="field-label" htmlFor="prompt-display-name">
+                  Your first name or nickname
+                </label>
+                <input
+                  id="prompt-display-name"
+                  type="text"
+                  autoComplete="given-name"
+                  placeholder="Type your name..."
+                  className="text-input"
+                  value={namePromptDraft}
+                  onChange={(e) => setNamePromptDraft(e.target.value)}
+                />
+                <div className="hero-actions" style={{ marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      void handleUpdateSettings({
+                        ...settings,
+                        namePromptCompleted: true,
+                      });
+                    }}
+                  >
+                    Skip for now
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      const typed = namePromptDraft.trim();
+                      void handleUpdateSettings({
+                        ...settings,
+                        displayName: typed || settings.displayName,
+                        namePromptCompleted: true,
+                      });
+                      if (typed) showToast(`Nice to see you, ${typed}.`);
+                    }}
+                  >
+                    Save name
                   </button>
                 </div>
               </div>

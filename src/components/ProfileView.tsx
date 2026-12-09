@@ -313,9 +313,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <input
                   id="name-input"
                   type="text"
+                  autoComplete="given-name"
+                  placeholder="Type your name..."
                   className="text-input"
-                  value={settings.displayName}
-                  onChange={(e) => onUpdateSettings({ ...settings, displayName: e.target.value })}
+                  value={settings.displayName === 'Friend' ? '' : settings.displayName}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      displayName: e.target.value,
+                      namePromptCompleted: true,
+                    })
+                  }
                 />
               </div>
               <div>

@@ -103,6 +103,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       defaultPeriodLength: periodLength,
       customNote: customNote.trim() || undefined,
       onboardingCompleted: true,
+      namePromptCompleted: Boolean(displayName.trim()),
     }),
     [
       initialSettings,
@@ -415,6 +416,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               <input
                 id="onboard-name"
                 type="text"
+                autoComplete="given-name"
+                placeholder="Type your first name..."
                 className="onboarding-input"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
