@@ -1,0 +1,149 @@
+export type UserGoal = 'track_cycle' | 'get_pregnant' | 'track_pregnancy' | 'perimenopause';
+
+export type ThemeId = 'celestial' | 'rose_cream' | 'peach_butter' | 'minimal_chic';
+export type CopyTone = 'warm_cheeky' | 'sweet_cozy' | 'sassy_funny';
+export type BrandMode = 'personal' | 'discreet' | 'classic';
+
+export type FlowIntensity = 'none' | 'spotting' | 'light' | 'medium' | 'heavy' | 'clots';
+
+export type DischargeType =
+  | 'none'
+  | 'dry'
+  | 'sticky'
+  | 'creamy'
+  | 'watery'
+  | 'egg_white'
+  | 'unusual';
+
+export type OvulationTestResult = 'none' | 'negative' | 'positive';
+export type PregnancyTestResult = 'none' | 'negative' | 'faint' | 'positive';
+export type SexLogType = 'none' | 'protected' | 'unprotected' | 'high_drive' | 'low_drive';
+
+export type CyclePhase = 'menstrual' | 'follicular' | 'fertile' | 'ovulation' | 'luteal' | 'pregnancy';
+
+export interface DailyLog {
+  date: string; // YYYY-MM-DD (local date key)
+  flow: FlowIntensity;
+  symptoms: string[];
+  moods: string[];
+  discharge: DischargeType;
+  ovulationTest: OvulationTestResult;
+  pregnancyTest: PregnancyTestResult;
+  sex: SexLogType;
+  bbtCelsius?: number;
+  weightKg?: number;
+  waterGlasses?: number;
+  sleepHours?: number;
+  pillTaken?: boolean;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface CycleSpan {
+  id: string;
+  startDate: string; // YYYY-MM-DD
+  periodEndDate: string; // YYYY-MM-DD (inclusive last bleeding day)
+  cycleLength: number | null; // null for the ongoing/latest cycle
+  periodLength: number;
+}
+
+export interface UserSettings {
+  displayName: string;
+  customNote?: string;
+  theme: ThemeId;
+  copyTone: CopyTone;
+  brandMode: BrandMode;
+  discreetCalendar?: boolean;
+  goal: UserGoal;
+  defaultCycleLength: number;
+  cycleLengthMin?: number;
+  cycleLengthMax?: number;
+  cycleLengthRangeConfigured?: boolean;
+  defaultPeriodLength: number;
+  lutealLength: number;
+  pregnancyDueDate?: string; // YYYY-MM-DD when goal === 'track_pregnancy'
+  pinHash?: string; // salted SHA-256 hex if PIN lock enabled
+  pinSalt?: string;
+  geminiApiKey?: string; // optional BYOK key kept strictly on-device in IndexedDB
+  lastBackupAt?: string; // ISO timestamp of last manual iCloud/Files backup
+  backupSnoozedUntil?: string; // ISO timestamp if user tapped Later
+  onboardingCompleted: boolean;
+}
+
+export interface CyclePrediction {
+  currentCycleStart: string | null;
+  currentCycleDay: number | null;
+  currentPhase: CyclePhase | null;
+  averageCycleLength: number;
+  cycleLengthStdDev: number;
+  averagePeriodLength: number;
+  isIrregular: boolean;
+  nextPeriodStart: string | null;
+  nextPeriodEnd: string | null;
+  nextPeriodWindowMin: string | null;
+  nextPeriodWindowMax: string | null;
+  daysUntilNextPeriod: number | null;
+  ovulationDate: string | null;
+  ovulationConfirmedBy: 'estimate' | 'lh_test' | 'bbt_shift';
+  fertileStart: string | null;
+  fertileEnd: string | null;
+  daysUntilOvulation: number | null;
+  predictedFuturePeriods: Array<{ start: string; end: string }>;
+  pregnancyWeek?: number;
+  pregnancyDay?: number;
+}
+
+export interface DaySummary {
+  date: string;
+  hasLog: boolean;
+  log?: DailyLog;
+  isLoggedPeriod: boolean;
+  isSpotting: boolean;
+  isPredictedPeriod: boolean;
+  isFertile: boolean;
+  isOvulation: boolean;
+  phase: CyclePhase | null;
+  cycleDay: number | null;
+}
+
+export interface AppBackup {
+  version: 1;
+  exportedAt: string;
+  settings: UserSettings;
+  logs: DailyLog[];
+}
+
+export const SYMPTOM_OPTIONS = [
+  'Cramps',
+  'Bloating',
+  'Headache',
+  'Backache',
+  'Tender breasts',
+  'Fatigue',
+  'Acne',
+  'Cravings',
+  'Nausea',
+  'Hot flashes',
+  'Night sweats',
+  'Insomnia',
+  'Brain fog',
+  'Joint pain',
+] as const;
+
+export const MOOD_OPTIONS = [
+  'Calm',
+  'Happy',
+  'Energetic',
+  'Anxious',
+  'Irritated',
+  'Sad',
+  'Mood swings',
+  'Low energy',
+] as const;
+
+export const GOAL_LABELS: Record<UserGoal, string> = {
+  track_cycle: 'Track cycle',
+  get_pregnant: 'Trying to conceive',
+  track_pregnancy: 'Track pregnancy',
+  perimenopause: 'Perimenopause',
+};

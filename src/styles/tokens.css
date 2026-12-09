@@ -1,0 +1,164 @@
+:root,
+[data-theme='rose_cream'] {
+  --bg-paper: #FDF8F8;
+  --bg-canvas-end: #F6E6E9;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #F5E6EA;
+  --bg-hero: #F9ECEF;
+  --bg-hero-soft: #F3DCE1;
+  --bg-hero-track: #EAD5DB;
+  --border-hairline: #EEDCE1;
+  --border-strong: #D9BAC4;
+
+  --ink-primary: #361924;
+  --ink-secondary: #6E4B57;
+  --ink-muted: #76535F;
+  --ink-on-hero: #361924;
+  --ink-on-hero-soft: #6E4B57;
+
+  --bg-celestial: #361924;
+  --bg-celestial-soft: #4B2534;
+  --ink-on-celestial: #FDF8F8;
+  --ink-on-celestial-soft: #E8D5DC;
+
+  --dock-bg: #361924;
+  --dock-ink: #FDF8F8;
+  --dock-active-bg: #7C2645;
+  --dock-active-ink: #FFFFFF;
+  --dock-fab-bg: #FCE3E9;
+  --dock-fab-ink: #52182D;
+
+  --accent-menstrual: #7C2645;
+  --accent-menstrual-soft: #FCECEF;
+  --accent-fertile: #246858;
+  --accent-fertile-soft: #E6F3EF;
+  --accent-luteal: #8E472D;
+  --accent-luteal-soft: #FBF0EA;
+  --accent-gold: #E4AC4D;
+  --accent-gold-soft: #FDF3E7;
+
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --radius-sm: 14px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+}
+
+[data-theme='celestial'] {
+  --bg-paper: #F7F4FA;
+  --bg-canvas-end: #EDE5F7;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #EDE7F5;
+  --bg-hero: #281E3D;
+  --bg-hero-soft: #362A52;
+  --bg-hero-track: #3A2D58;
+  --border-hairline: #E3DBEE;
+  --border-strong: #C9BBE0;
+
+  --ink-primary: #231B35;
+  --ink-secondary: #665B7A;
+  --ink-muted: #6D6182;
+  --ink-on-hero: #FBF8FF;
+  --ink-on-hero-soft: #CFC4E3;
+
+  --bg-celestial: #281E3D;
+  --bg-celestial-soft: #362A52;
+  --ink-on-celestial: #FBF8FF;
+  --ink-on-celestial-soft: #CFC4E3;
+
+  --dock-bg: #281E3D;
+  --dock-ink: #FBF8FF;
+  --dock-active-bg: #B53356;
+  --dock-active-ink: #FFFFFF;
+  --dock-fab-bg: #FDE9EF;
+  --dock-fab-ink: #7A1E38;
+
+  --accent-menstrual: #B53356;
+  --accent-menstrual-soft: #FCEBF0;
+  --accent-fertile: #246D6B;
+  --accent-fertile-soft: #E5F4F3;
+  --accent-luteal: #7A469B;
+  --accent-luteal-soft: #F3ECFA;
+  --accent-gold: #D4A24C;
+  --accent-gold-soft: #FDF5E4;
+}
+
+[data-theme='peach_butter'] {
+  --bg-paper: #FFF9F0;
+  --bg-canvas-end: #FCEFD9;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #FCEFD9;
+  --bg-hero: #FFFDF8;
+  --bg-hero-soft: #FFF1E0;
+  --bg-hero-track: #F5E5CE;
+  --border-hairline: #F1E0C6;
+  --border-strong: #DFC39B;
+
+  --ink-primary: #302218;
+  --ink-secondary: #7A604D;
+  --ink-muted: #7D6350;
+  --ink-on-hero: #302218;
+  --ink-on-hero-soft: #7A604D;
+
+  --bg-celestial: #302218;
+  --bg-celestial-soft: #463224;
+  --ink-on-celestial: #FFF9F0;
+  --ink-on-celestial-soft: #EAD9C6;
+
+  --dock-bg: #302218;
+  --dock-ink: #FFF9F0;
+  --dock-active-bg: #BD3737;
+  --dock-active-ink: #FFFFFF;
+  --dock-fab-bg: #FFE8DB;
+  --dock-fab-ink: #8E2424;
+
+  --accent-menstrual: #BD3737;
+  --accent-menstrual-soft: #FFEBEB;
+  --accent-fertile: #1D6E66;
+  --accent-fertile-soft: #E3F4F2;
+  --accent-luteal: #9B5414;
+  --accent-luteal-soft: #FFF2E1;
+  --accent-gold: #E6AE39;
+  --accent-gold-soft: #FFF7DE;
+}
+
+[data-theme='minimal_chic'] {
+  --bg-paper: #FAF8F6;
+  --bg-canvas-end: #EFEAE4;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #F0ECE9;
+  --bg-hero: #221D1C;
+  --bg-hero-soft: #332C2A;
+  --bg-hero-track: #3B3331;
+  --border-hairline: #E5DFDA;
+  --border-strong: #C9BEB6;
+
+  --ink-primary: #221D1C;
+  --ink-secondary: #6E6461;
+  --ink-muted: #726764;
+  --ink-on-hero: #FAF8F6;
+  --ink-on-hero-soft: #D6CCC8;
+
+  --bg-celestial: #221D1C;
+  --bg-celestial-soft: #332C2A;
+  --ink-on-celestial: #FAF8F6;
+  --ink-on-celestial-soft: #D6CCC8;
+
+  --dock-bg: #221D1C;
+  --dock-ink: #FAF8F6;
+  --dock-active-bg: #B13B50;
+  --dock-active-ink: #FFFFFF;
+  --dock-fab-bg: #FAF8F6;
+  --dock-fab-ink: #221D1C;
+
+  --accent-menstrual: #B13B50;
+  --accent-menstrual-soft: #FAECEF;
+  --accent-fertile: #2B6962;
+  --accent-fertile-soft: #E8F2F0;
+  --accent-luteal: #755648;
+  --accent-luteal-soft: #F4EFEC;
+  --accent-gold: #D1A15E;
+  --accent-gold-soft: #FBF4E8;
+}

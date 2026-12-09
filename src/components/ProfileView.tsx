@@ -1,0 +1,738 @@
+import React, { useRef, useState } from 'react';
+import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Lock,
+  Palette,
+  RotateCcw,
+  Sliders,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Upload,
+  Watch,
+} from 'lucide-react';
+import { buildScriptableWidgetCode, buildShortcutPushUrl } from '../lib/appleHealthBridge';
+import { parseFloOrBackupText } from '../lib/floImport';
+import { getGeminiProxyUrl, isGeminiAvailable } from '../lib/geminiAi';
+import { createEmptyLog, exportSafeBackupToDevice, hashPin } from '../lib/storage';
+import { formatShortDate, todayKey } from '../lib/dates';
+import { CycleRangePicker } from './CycleRangePicker';
+import {
+  GOAL_LABELS,
+  type AppBackup,
+  type BrandMode,
+  type CopyTone,
+  type CyclePrediction,
+  type DailyLog,
+  type ThemeId,
+  type UserGoal,
+  type UserSettings,
+} from '../types/cycle';
+
+interface ProfileViewProps {
+  settings: UserSettings;
+  logs: DailyLog[];
+  prediction: CyclePrediction;
+  todayLog?: DailyLog;
+  isPersistent: boolean;
+  onUpdateSettings: (next: UserSettings) => void;
+  onImportBackup: (backup: AppBackup) => Promise<void>;
+  onLoadDemoData: () => void;
+  onClearAll: () => void;
+  onReplayOnboarding: () => void;
+}
+
+type SectionKey = 'style' | 'ai' | 'bridge' | 'data' | 'cycle' | 'pin';
+
+const THEME_OPTIONS: Array<{ id: ThemeId; label: string; swatches: [string, string, string] }> = [
+  { id: 'rose_cream', label: 'Editorial Blush Luxe', swatches: ['#FDF8F8', '#7C2645', '#246858'] },
+  { id: 'celestial', label: 'Lavender & Celestial', swatches: ['#281E3D', '#B53356', '#D4A24C'] },
+  { id: 'peach_butter', label: 'Sunny Peach & Butter', swatches: ['#FFF9F0', '#BD3737', '#E6AE39'] },
+  { id: 'minimal_chic', label: 'Minimalist Chic', swatches: ['#221D1C', '#B13B50', '#FAF8F6'] },
+];
+
+const TONE_OPTIONS: Array<{ id: CopyTone; label: string }> = [
+  { id: 'warm_cheeky', label: 'Warm & cheeky' },
+  { id: 'sweet_cozy', label: 'Sweet & cozy' },
+  { id: 'sassy_funny', label: 'Sassy & funny' },
+];
+
+const BRAND_OPTIONS: Array<{ id: BrandMode; label: string }> = [
+  { id: 'classic', label: 'Kuhu' },
+  { id: 'personal', label: 'Personal (<Name>’s Kuhu)' },
+  { id: 'discreet', label: 'Bloom (discreet)' },
+];
+
+export const ProfileView: React.FC<ProfileViewProps> = ({
+  settings,
+  logs,
+  prediction,
+  todayLog,
+  isPersistent,
+  onUpdateSettings,
+  onImportBackup,
+  onLoadDemoData,
+  onClearAll,
+  onReplayOnboarding,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pinDraft, setPinDraft] = useState('');
+  const [aiKeyDraft, setAiKeyDraft] = useState(settings.geminiApiKey ?? '');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [openSection, setOpenSection] = useState<SectionKey | null>(null);
+  const [showBridgeGuide, setShowBridgeGuide] = useState(false);
+
+  const toggleSection = (key: SectionKey) => {
+    setOpenSection((prev) => (prev === key ? null : key));
+  };
+
+  const handleExportJson = async () => {
+    try {
+      const method = await exportSafeBackupToDevice(settings, logs);
+      onUpdateSettings({
+        ...settings,
+        lastBackupAt: new Date().toISOString(),
+        backupSnoozedUntil: undefined,
+      });
+      setStatusMsg(
+        method === 'shared'
+          ? 'Backup saved via iPhone Share / iCloud.'
+          : 'Backup JSON downloaded.'
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setStatusMsg('Could not export backup.');
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = parseFloOrBackupText(text, settings);
+      await onImportBackup(result.backup);
+      const sourceLabel =
+        result.sourceKind === 'flo_json'
+          ? 'Flo JSON export'
+          : result.sourceKind === 'csv'
+            ? 'CSV export'
+            : result.sourceKind === 'apple_health_xml'
+              ? 'Apple Health export.xml'
+              : 'Kuhu backup';
+      setStatusMsg(`Imported ${result.importedDays} days from ${sourceLabel}.`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Could not read that file.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleCopyScriptableWidget = async () => {
+    const script = buildScriptableWidgetCode(prediction, settings);
+    try {
+      await navigator.clipboard.writeText(script);
+      setStatusMsg('Copied Scriptable iPhone Widget code — paste into Scriptable app.');
+    } catch {
+      setStatusMsg('Could not access clipboard — check browser permission.');
+    }
+  };
+
+  const handlePushShortcutToHealth = () => {
+    const log = todayLog ?? createEmptyLog(todayKey());
+    const shortcutUrl = buildShortcutPushUrl(log);
+    window.location.href = shortcutUrl;
+    setStatusMsg('Opening Apple Shortcuts to sync today into Apple Health.');
+  };
+
+  const handleSetPin = async () => {
+    if (!/^\d{4}$/.test(pinDraft)) {
+      setStatusMsg('Pick any 4 digits for your secret PIN.');
+      return;
+    }
+    const { hash, salt } = await hashPin(pinDraft);
+    onUpdateSettings({ ...settings, pinHash: hash, pinSalt: salt });
+    setPinDraft('');
+    setStatusMsg('PIN lock enabled.');
+  };
+
+  const handleRemovePin = () => {
+    const next = { ...settings };
+    delete next.pinHash;
+    delete next.pinSalt;
+    onUpdateSettings(next);
+    setStatusMsg('PIN lock turned off.');
+  };
+
+  const activeThemeLabel =
+    THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Editorial Blush Luxe';
+  const activeToneLabel = TONE_OPTIONS.find((t) => t.id === settings.copyTone)?.label ?? 'Warm';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {statusMsg && (
+        <div
+          className="surface-card"
+          style={{
+            padding: '12px 16px',
+            background: 'var(--accent-fertile-soft)',
+            borderColor: 'var(--accent-fertile)',
+            color: 'var(--accent-fertile)',
+            fontSize: '0.86rem',
+            fontWeight: 600,
+          }}
+        >
+          {statusMsg}
+        </div>
+      )}
+
+      {/* Compact Profile Summary & 1-Tap Quick Actions */}
+      <section className="surface-card" style={{ padding: '16px 18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div>
+            <h2 className="section-heading" style={{ margin: 0 }}>
+              {settings.displayName || 'Personal Journal'}
+            </h2>
+            <p className="section-sub">
+              {GOAL_LABELS[settings.goal]} · {logs.length} logs local
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }} aria-label="Quick theme switch">
+            {THEME_OPTIONS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-label={t.label}
+                title={t.label}
+                onClick={() => onUpdateSettings({ ...settings, theme: t.id })}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: '50%',
+                  border:
+                    settings.theme === t.id
+                      ? '2.5px solid var(--ink-primary)'
+                      : '1px solid var(--border-strong)',
+                  background: `linear-gradient(135deg, ${t.swatches[0]} 50%, ${t.swatches[1]} 50%)`,
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Accordion 1: Style & Voice */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'style'}
+          onClick={() => toggleSection('style')}
+        >
+          <span className="accordion-title-wrap">
+            <Palette size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Style &amp; voice</span>
+              <span className="accordion-sub">
+                {activeThemeLabel} · {activeToneLabel}
+              </span>
+            </span>
+          </span>
+          {openSection === 'style' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'style' && (
+          <div className="accordion-body">
+            <span className="field-label">Color style</span>
+            <div className="chip-group" style={{ marginBottom: 14 }}>
+              {THEME_OPTIONS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`chip ${settings.theme === t.id ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ ...settings, theme: t.id })}
+                >
+                  <span style={{ display: 'inline-flex', gap: 2 }}>
+                    {t.swatches.map((hex, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: '50%',
+                          background: hex,
+                          border: '1px solid rgba(0,0,0,0.12)',
+                        }}
+                      />
+                    ))}
+                  </span>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <span className="field-label">Voice</span>
+            <div className="chip-group" style={{ marginBottom: 14 }}>
+              {TONE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`chip ${settings.copyTone === opt.id ? 'active menstrual' : ''}`}
+                  onClick={() => onUpdateSettings({ ...settings, copyTone: opt.id })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <span className="field-label">Title</span>
+            <div className="chip-group" style={{ marginBottom: 14 }}>
+              {BRAND_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`chip ${settings.brandMode === opt.id ? 'active fertile' : ''}`}
+                  onClick={() => onUpdateSettings({ ...settings, brandMode: opt.id })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <label className="field-label" htmlFor="name-input">
+                  Name
+                </label>
+                <input
+                  id="name-input"
+                  type="text"
+                  className="text-input"
+                  value={settings.displayName}
+                  onChange={(e) => onUpdateSettings({ ...settings, displayName: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="custom-note-input">
+                  Pep note
+                </label>
+                <input
+                  id="custom-note-input"
+                  type="text"
+                  className="text-input"
+                  placeholder="e.g. Hydrate & never skip dessert"
+                  value={settings.customNote ?? ''}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, customNote: e.target.value || undefined })
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Accordion 2: Kuhu AI (Gemini) */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'ai'}
+          onClick={() => toggleSection('ai')}
+        >
+          <span className="accordion-title-wrap">
+            <Sparkles size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Kuhu AI (Gemini)</span>
+              <span className="accordion-sub">
+                {settings.geminiApiKey
+                  ? 'Custom Gemini key active'
+                  : isGeminiAvailable(settings.geminiApiKey)
+                    ? 'Gemini 2.5 Flash · Active'
+                    : 'Offline smart parser only'}
+              </span>
+            </span>
+          </span>
+          {openSection === 'ai' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'ai' && (
+          <div className="accordion-body">
+            <p className="section-sub" style={{ marginBottom: 10 }}>
+              {getGeminiProxyUrl()
+                ? 'Gemini proxy is active (de-identified cycle context only). You can also override with your own Google AI Studio key below.'
+                : 'Paste a free key from Google AI Studio. Key stays strictly in your iPhone’s local storage; prompts send only anonymous cycle phase & symptoms.'}
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="password"
+                placeholder="AIza..."
+                className="text-input"
+                value={aiKeyDraft}
+                onChange={(e) => setAiKeyDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  onUpdateSettings({
+                    ...settings,
+                    geminiApiKey: aiKeyDraft.trim() || undefined,
+                  });
+                  setStatusMsg(
+                    aiKeyDraft.trim() ? 'Gemini API key saved locally.' : 'Gemini API key cleared.'
+                  );
+                }}
+              >
+                Save
+              </button>
+            </div>
+            {settings.geminiApiKey && (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ marginTop: 8, color: 'var(--accent-menstrual)' }}
+                onClick={() => {
+                  setAiKeyDraft('');
+                  onUpdateSettings({ ...settings, geminiApiKey: undefined });
+                  setStatusMsg('Gemini API key cleared.');
+                }}
+              >
+                Remove key
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Accordion 3: Apple Health, Watch & Widget Bridge */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'bridge'}
+          onClick={() => toggleSection('bridge')}
+        >
+          <span className="accordion-title-wrap">
+            <Watch size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Apple Health, Watch &amp; Widget</span>
+              <span className="accordion-sub">Shortcuts · Wrist Temp · Scriptable</span>
+            </span>
+          </span>
+          {openSection === 'bridge' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'bridge' && (
+          <div className="accordion-body">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="hero-actions" style={{ marginTop: 0 }}>
+                <button type="button" className="btn-primary" onClick={handlePushShortcutToHealth}>
+                  <Activity size={16} />
+                  Sync Health
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleCopyScriptableWidget}>
+                  <Copy size={16} />
+                  Copy Widget
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={`chip ${settings.discreetCalendar ? 'active fertile' : ''}`}
+                style={{
+                  justifyContent: 'space-between',
+                  display: 'flex',
+                  width: '100%',
+                  padding: '11px 14px',
+                  gap: 12,
+                  textAlign: 'left',
+                  borderRadius: '16px',
+                }}
+                onClick={() =>
+                  onUpdateSettings({ ...settings, discreetCalendar: !settings.discreetCalendar })
+                }
+              >
+                <span>Discreet Watch Calendar (&ldquo;Red Moon&rdquo; / &ldquo;Peak Bloom&rdquo;)</span>
+                <strong style={{ flexShrink: 0 }}>{settings.discreetCalendar ? 'On' : 'Off'}</strong>
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ justifyContent: 'space-between', width: '100%' }}
+                onClick={() => setShowBridgeGuide((s) => !s)}
+              >
+                <span>Setup guide (Watch, Wrist Temp &amp; Widgets)</span>
+                {showBridgeGuide ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </button>
+
+              {showBridgeGuide && (
+                <div className="bridge-guide-box">
+                  <p>
+                    <strong>1. Watch Complication:</strong> Export <code>.ics</code> in Insights →
+                    Apple Calendar, then add Calendar to Watch face.
+                  </p>
+                  <p>
+                    <strong>2. Health → Kuhu:</strong> Import Apple Health <code>export.xml</code> below
+                    or run Shortcut <em>Find Health Samples</em> → open <code>?healthImport=...</code>.
+                  </p>
+                  <p>
+                    <strong>3. Kuhu → Health:</strong> Shortcut named <strong>KuhuToHealth</strong> reads
+                    Shortcut Input and calls <em>Log Health Sample</em>.
+                  </p>
+                  <p style={{ marginBottom: 0 }}>
+                    <strong>4. Home Screen Widget:</strong> Paste copied code into free{' '}
+                    <strong>Scriptable</strong> app.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Accordion 3: Import & Backups */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'data'}
+          onClick={() => toggleSection('data')}
+        >
+          <span className="accordion-title-wrap">
+            <Upload size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Import &amp; backups</span>
+              <span className="accordion-sub">
+                {settings.lastBackupAt
+                  ? `Last saved ${formatShortDate(settings.lastBackupAt.slice(0, 10))}`
+                  : 'No backup saved yet'}
+                {isPersistent ? ' · Persistent' : ''}
+              </span>
+            </span>
+          </span>
+          {openSection === 'data' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'data' && (
+          <div className="accordion-body">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="hero-actions" style={{ marginTop: 0 }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={16} />
+                  Import file
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => void handleExportJson()}>
+                  <Download size={16} />
+                  Save / Export JSON
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,.csv,.xml,application/json,text/csv,text/xml,application/xml"
+                  hidden
+                  onChange={handleImportFile}
+                />
+              </div>
+              <div className="hero-actions" style={{ marginTop: 0 }}>
+                <button type="button" className="btn-ghost" style={{ flex: 1 }} onClick={onLoadDemoData}>
+                  <Sparkles size={15} />
+                  Sample cycles
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ flex: 1, color: 'var(--accent-menstrual)' }}
+                  onClick={onClearAll}
+                >
+                  <Trash2 size={15} />
+                  Erase all
+                </button>
+              </div>
+              <button type="button" className="btn-ghost" onClick={onReplayOnboarding}>
+                <RotateCcw size={15} />
+                Replay welcome setup
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Accordion 4: Goal & Cycle Rhythm */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'cycle'}
+          onClick={() => toggleSection('cycle')}
+        >
+          <span className="accordion-title-wrap">
+            <Sliders size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Goal &amp; rhythm</span>
+              <span className="accordion-sub">
+                {GOAL_LABELS[settings.goal]} ·{' '}
+                {settings.cycleLengthMin &&
+                settings.cycleLengthMax &&
+                settings.cycleLengthMax > settings.cycleLengthMin
+                  ? `${settings.cycleLengthMin}–${settings.cycleLengthMax}d`
+                  : `${settings.defaultCycleLength}d`}{' '}
+                / {settings.defaultPeriodLength}d
+              </span>
+            </span>
+          </span>
+          {openSection === 'cycle' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'cycle' && (
+          <div className="accordion-body">
+            <div className="chip-group" style={{ marginBottom: 14 }}>
+              {(Object.keys(GOAL_LABELS) as UserGoal[]).map((goalKey) => (
+                <button
+                  key={goalKey}
+                  type="button"
+                  className={`chip ${settings.goal === goalKey ? 'active menstrual' : ''}`}
+                  onClick={() => onUpdateSettings({ ...settings, goal: goalKey })}
+                >
+                  {GOAL_LABELS[goalKey]}
+                </button>
+              ))}
+            </div>
+
+            {settings.goal === 'track_pregnancy' && (
+              <div style={{ marginBottom: 14 }}>
+                <label className="field-label" htmlFor="due-date-input">
+                  Due date
+                </label>
+                <input
+                  id="due-date-input"
+                  type="date"
+                  className="text-input"
+                  value={settings.pregnancyDueDate ?? ''}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, pregnancyDueDate: e.target.value || undefined })
+                  }
+                />
+              </div>
+            )}
+
+            <div style={{ marginBottom: 14 }}>
+              <CycleRangePicker
+                minVal={settings.cycleLengthMin ?? Math.max(18, settings.defaultCycleLength - 2)}
+                maxVal={settings.cycleLengthMax ?? Math.min(60, settings.defaultCycleLength + 2)}
+                variant="light"
+                onChange={(nextMin, nextMax) =>
+                  onUpdateSettings({
+                    ...settings,
+                    cycleLengthMin: nextMin,
+                    cycleLengthMax: nextMax,
+                    defaultCycleLength: Math.round((nextMin + nextMax) / 2),
+                    cycleLengthRangeConfigured: true,
+                  })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="def-period">
+                Period length (days)
+              </label>
+              <input
+                id="def-period"
+                type="number"
+                min={1}
+                max={12}
+                className="text-input"
+                value={settings.defaultPeriodLength}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    defaultPeriodLength: Math.max(1, Math.min(12, Number(e.target.value) || 5)),
+                  })
+                }
+              />
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Accordion 5: Secret PIN Lock */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'pin'}
+          onClick={() => toggleSection('pin')}
+        >
+          <span className="accordion-title-wrap">
+            <Lock size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Secret PIN lock</span>
+              <span className="accordion-sub">{settings.pinHash ? 'Protected' : 'Off'}</span>
+            </span>
+          </span>
+          {openSection === 'pin' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'pin' && (
+          <div className="accordion-body">
+            {settings.pinHash ? (
+              <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={handleRemovePin}>
+                <Lock size={16} />
+                Turn off PIN lock
+              </button>
+            ) : (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="4-digit PIN"
+                  className="text-input"
+                  value={pinDraft}
+                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                />
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={handleSetPin}
+                >
+                  Lock it
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '8px 12px',
+          color: 'var(--ink-secondary)',
+          fontSize: '0.82rem',
+        }}
+      >
+        <Smartphone size={16} aria-hidden="true" />
+        <span>
+          Safari → <strong>Share</strong> → <strong>Add to Home Screen</strong>
+        </span>
+      </div>
+    </div>
+  );
+};
