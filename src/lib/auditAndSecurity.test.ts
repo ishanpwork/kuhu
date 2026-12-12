@@ -14,6 +14,7 @@ import {
 } from './appleHealthBridge';
 import {
   buildDeidentifiedCycleContext,
+  getGeminiProxyUrl,
   isGeminiAvailable,
   parseNaturalCheckinOffline,
 } from './geminiAi';
@@ -426,7 +427,8 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
     );
     expect(items[0].tag).toBe('Kuhu AI');
     expect(items.some((i) => i.id === 'sleep-tip')).toBe(true);
-    expect(isGeminiAvailable(undefined)).toBe(true);
+    expect(isGeminiAvailable(undefined)).toBe(false);
+    expect(getGeminiProxyUrl()).toBe('');
     expect(isGeminiAvailable('AIza-test')).toBe(true);
   });
 
