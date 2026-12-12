@@ -11,12 +11,16 @@ import {
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-export const DEFAULT_GEMINI_PROXY_URL = 'https://kuhu-ai-proxy.hb-site.workers.dev';
 
+/**
+ * Optional self-hosted proxy, set with VITE_GEMINI_PROXY_URL at build time.
+ * Empty by default: the public build ships no shared credential and calls no
+ * proxy unless you point it at one yourself. Bring-your-own-key is the default.
+ */
 export function getGeminiProxyUrl(): string {
   const envUrl = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
     ?.VITE_GEMINI_PROXY_URL;
-  return (envUrl ?? DEFAULT_GEMINI_PROXY_URL).trim();
+  return (envUrl ?? '').trim();
 }
 
 export function isGeminiAvailable(apiKey?: string): boolean {
@@ -169,7 +173,7 @@ async function callGemini(apiKey: string | undefined, body: Record<string, unkno
   const trimmedKey = apiKey?.trim();
   const proxyUrl = getGeminiProxyUrl();
   if (!trimmedKey && !proxyUrl) {
-    throw new Error('No Gemini API key or proxy configured.');
+    throw new Error('Add your own Gemini API key in Profile settings to use Kuhu AI.');
   }
 
   const endpoint = trimmedKey ? GEMINI_ENDPOINT : proxyUrl;
@@ -190,7 +194,7 @@ async function callGemini(apiKey: string | undefined, body: Record<string, unkno
     const errText = await res.text().catch(() => '');
     throw new Error(
       res.status === 400 || res.status === 401 || res.status === 403
-        ? 'Gemini rejected the request credentials—check your API key or proxy origin.'
+        ? 'Gemini rejected the request credentials. Check the API key saved in Profile settings.'
         : `Gemini request failed (${res.status})${errText ? `: ${errText.slice(0, 100)}` : ''}`
     );
   }
