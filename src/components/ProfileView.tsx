@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { buildScriptableWidgetCode, buildShortcutPushUrl } from '../lib/appleHealthBridge';
 import { parseFloOrBackupText } from '../lib/floImport';
-import { getGeminiProxyUrl, isGeminiAvailable } from '../lib/geminiAi';
+import { isGeminiAvailable } from '../lib/geminiAi';
 import { createEmptyLog, exportSafeBackupToDevice, hashPin } from '../lib/storage';
 import { formatShortDate, todayKey } from '../lib/dates';
 import { CycleRangePicker } from './CycleRangePicker';
@@ -360,10 +360,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <span className="accordion-title">Kuhu AI (Gemini)</span>
               <span className="accordion-sub">
                 {settings.geminiApiKey
-                  ? 'Custom Gemini key active'
+                  ? 'Your Gemini key is active'
                   : isGeminiAvailable(settings.geminiApiKey)
-                    ? 'Gemini 2.5 Flash · Active'
-                    : 'Offline smart parser only'}
+                    ? 'Self-hosted proxy active'
+                    : 'Off until you add a key'}
               </span>
             </span>
           </span>
@@ -373,9 +373,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {openSection === 'ai' && (
           <div className="accordion-body">
             <p className="section-sub" style={{ marginBottom: 10 }}>
-              {getGeminiProxyUrl()
-                ? 'Gemini proxy is active (de-identified cycle context only). You can also override with your own Google AI Studio key below.'
-                : 'Paste a free key from Google AI Studio. Key stays strictly in your iPhone’s local storage; prompts send only anonymous cycle phase & symptoms.'}
+              {'Kuhu AI is optional and needs your own free key from Google AI Studio. Without a key the app still works fully: tracking, predictions, imports and the offline check-in parser all run on your device. The key is stored only in this browser and is left out of exported backups. Prompts send only anonymous cycle phase and symptoms.'}
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
