@@ -147,10 +147,10 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     expect(buildDaySummary('2026-12-04', logMap, pred, '2026-12-04').isPredictedPeriod).toBe(false);
   });
 
-  it('detects delayed periods, computes historical cycle phases, and handles brief mid-period pauses', () => {
+  it('detects delayed periods, computes historical cycle phases, and anchors prediction from new logged date', () => {
     const logs = [
       ...periodDays('2026-09-01', 2),
-      ...periodDays('2026-09-05', 2), // 2-day pause within same period -> should merge
+      ...periodDays('2026-09-04', 2), // 1-day pause within same period -> should merge
       ...periodDays('2026-09-29', 4), // 28-day cycle
     ];
     const cycles = extractCycles(logs);
@@ -166,6 +166,8 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     expect(pred.daysUntilNextPeriod).toBe(-3);
     expect(pred.previousCycle?.cycleLength).toBe(28);
     expect(buildDaySummary('2026-10-29', logMap, pred, '2026-10-30').isDelayedPeriod).toBe(true);
+    // Delayed period should NOT falsely push a 5-day red predicted window onto tomorrow
+    expect(buildDaySummary('2026-10-31', logMap, pred, '2026-10-30').isPredictedPeriod).toBe(false);
 
     // Historical cycle day & fertile window from first cycle
     const histDay = buildDaySummary('2026-09-15', logMap, pred, '2026-10-30');
@@ -217,5 +219,27 @@ describe('Cycle & Ovulation Prediction Engine', () => {
       })
     );
     expect(calHtml).toContain('cal-day-num');
+    expect(calHtml).toContain('cal-title-btn');
+    expect(calHtml).toContain('cal-swipe-stage');
+  });
+
+  it('tightens prediction window to logged cycle data instead of persisting wide onboarding range', () => {
+    const logs = [
+      ...periodDays('2026-09-01', 4),
+      ...periodDays('2026-09-29', 4), // 28d
+      ...periodDays('2026-10-27', 4), // 28d
+    ];
+    const wideSettings = {
+      ...DEFAULT_SETTINGS,
+      cycleLengthMin: 22,
+      cycleLengthMax: 34,
+      defaultCycleLength: 28,
+      cycleLengthRangeConfigured: true,
+    };
+    const pred = computePrediction(logs, wideSettings, '2026-11-05');
+    expect(pred.nextPeriodStart).toBe('2026-11-24');
+    // stdDev is 0 -> tightens to ±1d rather than persisting ±6d onboarding range
+    expect(pred.nextPeriodWindowMin).toBe('2026-11-23');
+    expect(pred.nextPeriodWindowMax).toBe('2026-11-25');
   });
 });

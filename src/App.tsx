@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, BotMessageSquare, Calendar as CalendarIcon, CloudDownload, Moon, Pencil, Plus, Sparkles, User, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BarChart3, BotMessageSquare, Calendar as CalendarIcon, Check, ChevronDown, ChevronUp, CloudDownload, Eye, EyeOff, Moon, Pencil, Plus, RotateCcw, SlidersHorizontal, Sparkles, User, X } from 'lucide-react';
 import { CalendarView } from './components/CalendarView';
 import { CareCircleCheckInSheet } from './components/CareCircleCheckInSheet';
 import { CarerHelperView } from './components/CarerHelperView';
@@ -66,11 +66,19 @@ import {
   saveDailyLog,
   saveSettings,
 } from './lib/storage';
-import { GOAL_LABELS, type AppBackup, type DailyLog, type UserSettings } from './types/cycle';
+import { GOAL_LABELS, type AppBackup, type DailyLog, type TodaySectionId, type UserGoal, type UserSettings } from './types/cycle';
 
 type TabKey = 'today' | 'calendar' | 'insights' | 'profile';
 
 const QUICK_SYMPTOMS = ['Cramps', 'Bloating', 'Headache', 'Fatigue', 'Cravings', 'Tender breasts'];
+const DEFAULT_TODAY_ORDER: TodaySectionId[] = ['ticker', 'hero', 'strip', 'whisper', 'checkin'];
+const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
+  ticker: 'Insight ticker',
+  hero: 'Cycle overview',
+  strip: '90-day strip',
+  whisper: 'Daily whisper',
+  checkin: 'Quick symptom log',
+};
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('today');
@@ -84,6 +92,8 @@ export const App: React.FC = () => {
   const [showAiModal, setShowAiModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showRangeEditor, setShowRangeEditor] = useState(false);
+  const [showGoalSwitcher, setShowGoalSwitcher] = useState(false);
+  const [showLayoutDrawer, setShowLayoutDrawer] = useState(false);
   const [rangePromptMin, setRangePromptMin] = useState<number>(26);
   const [rangePromptMax, setRangePromptMax] = useState<number>(30);
   const [namePromptDraft, setNamePromptDraft] = useState('');
@@ -709,6 +719,210 @@ export const App: React.FC = () => {
     day: 'numeric',
   });
 
+  const savedOrder = settings.todayLayout?.order ?? DEFAULT_TODAY_ORDER;
+  const todayOrder: TodaySectionId[] = [
+    ...savedOrder.filter((id) => DEFAULT_TODAY_ORDER.includes(id)),
+    ...DEFAULT_TODAY_ORDER.filter((id) => !savedOrder.includes(id)),
+  ];
+  const todayHidden: TodaySectionId[] = (settings.todayLayout?.hidden ?? []).filter((id) =>
+    DEFAULT_TODAY_ORDER.includes(id)
+  );
+  const visibleTodaySections = todayOrder.filter((id) => !todayHidden.includes(id));
+
+  const updateTodayLayout = (nextOrder: TodaySectionId[], nextHidden: TodaySectionId[]) => {
+    void handleUpdateSettings({
+      ...settings,
+      todayLayout: { order: nextOrder, hidden: nextHidden },
+    });
+  };
+
+  const moveTodaySection = (id: TodaySectionId, dir: -1 | 1) => {
+    const visible = visibleTodaySections;
+    const idx = visible.indexOf(id);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= visible.length) return;
+    const nextVisible = [...visible];
+    [nextVisible[idx], nextVisible[swapIdx]] = [nextVisible[swapIdx], nextVisible[idx]];
+    const nextOrder = [...nextVisible, ...todayHidden];
+    updateTodayLayout(nextOrder, todayHidden);
+  };
+
+  const toggleTodaySectionHidden = (id: TodaySectionId) => {
+    const isHidden = todayHidden.includes(id);
+    const nextHidden = isHidden
+      ? todayHidden.filter((x) => x !== id)
+      : [...todayHidden, id];
+    updateTodayLayout(todayOrder, nextHidden);
+  };
+
+  const isCustomLayout =
+    todayHidden.length > 0 ||
+    todayOrder.some((id, idx) => DEFAULT_TODAY_ORDER[idx] !== id);
+
+  const renderTodaySection = (sectionId: TodaySectionId) => {
+    switch (sectionId) {
+      case 'ticker':
+        return (
+          <RunningInsightTip
+            key="ticker"
+            items={insightTickerItems}
+            onOpenAi={() => setShowAiModal(true)}
+          />
+        );
+      case 'hero':
+        return (
+          <CycleRing
+            key="hero"
+            prediction={prediction}
+            goal={settings.goal}
+            displayName={settings.displayName}
+            cycleMin={settings.cycleLengthMin ?? settings.defaultCycleLength}
+            cycleMax={settings.cycleLengthMax ?? settings.defaultCycleLength}
+            isTodayLoggedPeriod={selectedDaySummary.isLoggedPeriod}
+            isSelectedPredictedPeriod={selectedDaySummary.isPredictedPeriod}
+            isSelectedEndedHere={Boolean(
+              prediction.currentCycleStart &&
+                settings.periodEndedDates?.[prediction.currentCycleStart] === selectedWeekDay
+            )}
+            selectedCycleDayOffset={
+              prediction.currentCycleStart && selectedWeekDay >= prediction.currentCycleStart
+                ? diffDays(prediction.currentCycleStart, selectedWeekDay) + 1
+                : null
+            }
+            selectedDateLabel={
+              selectedWeekDay !== today ? formatShortDate(selectedWeekDay) : undefined
+            }
+            onTogglePeriodToday={() => void handleHeroPeriodAction(selectedWeekDay)}
+            onOpenLogToday={() => setEditingDate(selectedWeekDay)}
+            onEditRange={openRangeEditor}
+          />
+        );
+      case 'strip':
+        return (
+          <section key="strip" className="editorial-week-band" aria-label="Scrollable home calendar">
+            <div className="week-strip-header">
+              <span className="week-strip-month">
+                {selectedMonthLabel}
+                {selectedWeekDay !== today ? ` · ${formatShortDate(selectedWeekDay)}` : ''}
+              </span>
+              <button
+                type="button"
+                className={`week-today-btn ${selectedWeekDay !== today ? 'highlight' : ''}`}
+                onClick={() => {
+                  setSelectedWeekDay(today);
+                  scrollTodayIntoView(true);
+                }}
+              >
+                Today
+              </button>
+            </div>
+            <div
+              ref={weekStripRef}
+              className="week-strip"
+              role="region"
+              aria-label="Scrollable daily strip"
+            >
+              {scrollableDays.map((dKey) => {
+                const dt = parseDateKey(dKey);
+                const weekdayShort = dt.toLocaleDateString(undefined, { weekday: 'narrow' });
+                const dayNum = dt.getDate();
+                const monthTag =
+                  dayNum === 1 ? dt.toLocaleDateString(undefined, { month: 'short' }) : null;
+                const s = buildDaySummary(dKey, logMap, prediction, today);
+
+                const cls = ['week-day-btn'];
+                if (dKey === selectedWeekDay) cls.push('selected');
+                if (dKey === today) cls.push('is-today');
+                if (s.isLoggedPeriod) cls.push('period');
+                else if (s.isSpotting) cls.push('spotting');
+                else if (s.isOvulation) cls.push('ovulation');
+                else if (s.isPredictedPeriod) cls.push('predicted');
+                else if (s.isDelayedPeriod) cls.push('delayed');
+                else if (s.isFertile) cls.push('fertile');
+
+                return (
+                  <button
+                    key={dKey}
+                    ref={dKey === today ? todayDayBtnRef : undefined}
+                    type="button"
+                    className={cls.join(' ')}
+                    onClick={() => setSelectedWeekDay(dKey)}
+                    aria-label={formatShortDate(dKey)}
+                  >
+                    <span className="wk-label">{monthTag ?? weekdayShort}</span>
+                    <span className="wk-num">{dayNum}</span>
+                    <span className="dot-row">{s.hasLog && <span className="mini-dot" />}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      case 'whisper':
+        return (
+          <section key="whisper" className="mascot-whisper-card" aria-label="Gauraiya daily whisper">
+            <div className="mascot-stage">
+              <MascotCompanion phase={prediction.currentPhase} size={58} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <h2 className="section-heading" style={{ fontSize: '1.05rem', marginBottom: 3 }}>
+                  {dailyNote.title}
+                </h2>
+                <button
+                  type="button"
+                  className="chip"
+                  style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
+                  onClick={() => setShowAiModal(true)}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  Ask AI
+                </button>
+              </div>
+              <p className="section-sub">{dailyNote.body}</p>
+            </div>
+          </section>
+        );
+      case 'checkin':
+        return (
+          <section key="checkin" className="editorial-checkin-block" aria-label="Quick symptom check-in">
+            <div className="editorial-checkin-head">
+              <div>
+                <h2 className="section-heading" style={{ fontSize: '1.04rem', margin: 0 }}>
+                  {selectedWeekDay === today ? 'Quick log' : formatShortDate(selectedWeekDay)}
+                  {selectedDaySummary.cycleDay ? ` · D${selectedDaySummary.cycleDay}` : ''}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="editorial-text-link"
+                onClick={() => setEditingDate(selectedWeekDay)}
+              >
+                <Pencil size={13} aria-hidden="true" />
+                Edit log
+              </button>
+            </div>
+            <div className="quick-chip-scroll">
+              {QUICK_SYMPTOMS.map((symptom) => {
+                const active = selectedDaySummary.log?.symptoms.includes(symptom) ?? false;
+                return (
+                  <button
+                    key={symptom}
+                    type="button"
+                    className={`chip ${active ? 'active' : ''}`}
+                    onClick={() => handleToggleQuickSymptom(symptom)}
+                  >
+                    <SymptomIcon symptom={symptom} size={14} />
+                    {symptom}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+    }
+  };
+
   return (
     <div className="app-frame">
       <header className="top-header">
@@ -717,9 +931,15 @@ export const App: React.FC = () => {
           <h1 className="brand-title">{getBrandTitle(settings.displayName, settings.brandMode)}</h1>
         </div>
         <div className="header-right-group">
-          <button type="button" className="goal-pill" onClick={() => setTab('profile')}>
+          <button
+            type="button"
+            className="goal-pill"
+            aria-label="Switch tracking chapter"
+            onClick={() => setShowGoalSwitcher(true)}
+          >
             <PhaseIcon phase={prediction.currentPhase} size={14} />
             <span className="goal-pill-label">{GOAL_LABELS[settings.goal]}</span>
+            <ChevronDown size={13} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -744,158 +964,111 @@ export const App: React.FC = () => {
       <main className="main-content">
         {tab === 'today' && (
           <>
-            {/* Running Personalized Cycle Insight & Gemini Tip Strip */}
-            <RunningInsightTip
-              items={insightTickerItems}
-              onOpenAi={() => setShowAiModal(true)}
-            />
+            {visibleTodaySections.map((id) => renderTodaySection(id))}
 
-            {/* Editorial Liquid Silk Horizon Hero */}
-            <CycleRing
-              prediction={prediction}
-              goal={settings.goal}
-              displayName={settings.displayName}
-              cycleMin={settings.cycleLengthMin ?? settings.defaultCycleLength}
-              cycleMax={settings.cycleLengthMax ?? settings.defaultCycleLength}
-              isTodayLoggedPeriod={selectedDaySummary.isLoggedPeriod}
-              isSelectedPredictedPeriod={selectedDaySummary.isPredictedPeriod}
-              isSelectedEndedHere={Boolean(
-                prediction.currentCycleStart &&
-                  settings.periodEndedDates?.[prediction.currentCycleStart] === selectedWeekDay
-              )}
-              selectedCycleDayOffset={
-                prediction.currentCycleStart && selectedWeekDay >= prediction.currentCycleStart
-                  ? diffDays(prediction.currentCycleStart, selectedWeekDay) + 1
-                  : null
-              }
-              selectedDateLabel={
-                selectedWeekDay !== today ? formatShortDate(selectedWeekDay) : undefined
-              }
-              onTogglePeriodToday={() => void handleHeroPeriodAction(selectedWeekDay)}
-              onOpenLogToday={() => setEditingDate(selectedWeekDay)}
-              onEditRange={openRangeEditor}
-            />
-
-            {/* Hairline Underlined Scrollable 90-Day Calendar Ribbon */}
-            <section className="editorial-week-band" aria-label="Scrollable home calendar">
-              <div className="week-strip-header">
-                <span className="week-strip-month">
-                  {selectedMonthLabel}
-                  {selectedWeekDay !== today ? ` · ${formatShortDate(selectedWeekDay)}` : ''}
-                </span>
-                <button
-                  type="button"
-                  className={`week-today-btn ${selectedWeekDay !== today ? 'highlight' : ''}`}
-                  onClick={() => {
-                    setSelectedWeekDay(today);
-                    scrollTodayIntoView(true);
-                  }}
-                >
-                  Today
-                </button>
-              </div>
-              <div
-                ref={weekStripRef}
-                className="week-strip"
-                role="region"
-                aria-label="Scrollable daily strip"
+            {/* Bottom Reorder & Hidden Components Drawer */}
+            <section className="accordion-card" aria-label="Customize Today cards">
+              <button
+                type="button"
+                className="accordion-trigger"
+                style={{ minHeight: 48, padding: '10px 16px' }}
+                aria-expanded={showLayoutDrawer}
+                onClick={() => setShowLayoutDrawer((v) => !v)}
               >
-                {scrollableDays.map((dKey) => {
-                  const dt = parseDateKey(dKey);
-                  const weekdayShort = dt.toLocaleDateString(undefined, { weekday: 'narrow' });
-                  const dayNum = dt.getDate();
-                  const monthTag =
-                    dayNum === 1
-                      ? dt.toLocaleDateString(undefined, { month: 'short' })
-                      : null;
-                  const s = buildDaySummary(dKey, logMap, prediction, today);
+                <span className="accordion-title-wrap">
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                  <span>
+                    <span className="accordion-title" style={{ fontSize: '0.94rem' }}>
+                      Arrange &amp; hidden cards
+                    </span>
+                    <span className="accordion-sub">
+                      {todayHidden.length > 0
+                        ? `${todayHidden.length} hidden in drawer · tap to manage`
+                        : 'Reorder sections or hide cards'}
+                    </span>
+                  </span>
+                </span>
+                {showLayoutDrawer ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+              </button>
 
-                  const cls = ['week-day-btn'];
-                  if (dKey === selectedWeekDay) cls.push('selected');
-                  if (dKey === today) cls.push('is-today');
-                  if (s.isLoggedPeriod) cls.push('period');
-                  else if (s.isSpotting) cls.push('spotting');
-                  else if (s.isOvulation) cls.push('ovulation');
-                  else if (s.isPredictedPeriod) cls.push('predicted');
-                  else if (s.isDelayedPeriod) cls.push('delayed');
-                  else if (s.isFertile) cls.push('fertile');
+              {showLayoutDrawer && (
+                <div className="accordion-body">
+                  <div className="layout-drawer-list">
+                    {visibleTodaySections.map((id, idx) => (
+                      <div key={id} className="layout-drawer-row">
+                        <span className="layout-drawer-name">{TODAY_SECTION_LABELS[id]}</span>
+                        <div className="layout-drawer-actions">
+                          <button
+                            type="button"
+                            className="layout-icon-btn"
+                            disabled={idx === 0}
+                            aria-label={`Move ${TODAY_SECTION_LABELS[id]} up`}
+                            onClick={() => moveTodaySection(id, -1)}
+                          >
+                            <ArrowUp size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="layout-icon-btn"
+                            disabled={idx === visibleTodaySections.length - 1}
+                            aria-label={`Move ${TODAY_SECTION_LABELS[id]} down`}
+                            onClick={() => moveTodaySection(id, 1)}
+                          >
+                            <ArrowDown size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="layout-icon-btn"
+                            aria-label={`Hide ${TODAY_SECTION_LABELS[id]}`}
+                            onClick={() => toggleTodaySectionHidden(id)}
+                          >
+                            <EyeOff size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
 
-                  return (
+                  {todayHidden.length > 0 && (
+                    <div style={{ marginTop: 12 }}>
+                      <div className="field-label" style={{ marginBottom: 6 }}>
+                        Hidden drawer ({todayHidden.length})
+                      </div>
+                      <div className="layout-drawer-list">
+                        {todayHidden.map((id) => (
+                          <div key={id} className="layout-drawer-row muted">
+                            <span className="layout-drawer-name">{TODAY_SECTION_LABELS[id]}</span>
+                            <button
+                              type="button"
+                              className="chip"
+                              style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
+                              onClick={() => toggleTodaySectionHidden(id)}
+                            >
+                              <Eye size={13} />
+                              Show
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {isCustomLayout && (
                     <button
-                      key={dKey}
-                      ref={dKey === today ? todayDayBtnRef : undefined}
                       type="button"
-                      className={cls.join(' ')}
-                      onClick={() => setSelectedWeekDay(dKey)}
-                      aria-label={formatShortDate(dKey)}
+                      className="btn-ghost"
+                      style={{ marginTop: 10, width: '100%' }}
+                      onClick={() => {
+                        updateTodayLayout(DEFAULT_TODAY_ORDER, []);
+                        showToast('Today layout reset.');
+                      }}
                     >
-                      <span className="wk-label">{monthTag ?? weekdayShort}</span>
-                      <span className="wk-num">{dayNum}</span>
-                      <span className="dot-row">{s.hasLog && <span className="mini-dot" />}</span>
+                      <RotateCcw size={14} />
+                      Reset default order
                     </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Mascot Whisper Card */}
-            <section className="mascot-whisper-card" aria-label="Gauraiya daily whisper">
-              <div className="mascot-stage">
-                <MascotCompanion phase={prediction.currentPhase} size={58} />
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <h2 className="section-heading" style={{ fontSize: '1.05rem', marginBottom: 3 }}>
-                    {dailyNote.title}
-                  </h2>
-                  <button
-                    type="button"
-                    className="chip"
-                    style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
-                    onClick={() => setShowAiModal(true)}
-                  >
-                    <Sparkles size={13} aria-hidden="true" />
-                    Ask AI
-                  </button>
+                  )}
                 </div>
-                <p className="section-sub">{dailyNote.body}</p>
-              </div>
-            </section>
-
-            {/* Editorial Quick Symptom Check-in (Clean symbolic strip) */}
-            <section className="editorial-checkin-block" aria-label="Quick symptom check-in">
-              <div className="editorial-checkin-head">
-                <div>
-                  <h2 className="section-heading" style={{ fontSize: '1.04rem', margin: 0 }}>
-                    {selectedWeekDay === today ? 'Quick log' : formatShortDate(selectedWeekDay)}
-                    {selectedDaySummary.cycleDay ? ` · D${selectedDaySummary.cycleDay}` : ''}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  className="editorial-text-link"
-                  onClick={() => setEditingDate(selectedWeekDay)}
-                >
-                  <Pencil size={13} aria-hidden="true" />
-                  Edit log
-                </button>
-              </div>
-              <div className="quick-chip-scroll">
-                {QUICK_SYMPTOMS.map((symptom) => {
-                  const active = selectedDaySummary.log?.symptoms.includes(symptom) ?? false;
-                  return (
-                    <button
-                      key={symptom}
-                      type="button"
-                      className={`chip ${active ? 'active' : ''}`}
-                      onClick={() => handleToggleQuickSymptom(symptom)}
-                    >
-                      <SymptomIcon symptom={symptom} size={14} />
-                      {symptom}
-                    </button>
-                  );
-                })}
-              </div>
+              )}
             </section>
 
             {showWeeklyBackupNudge && (
@@ -1060,6 +1233,72 @@ export const App: React.FC = () => {
           />
         );
       })()}
+
+      {showGoalSwitcher && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Switch tracking chapter"
+        >
+          <div className="sheet-panel">
+            <div className="sheet-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <MascotCompanion phase={prediction.currentPhase} size={40} mood="calm" />
+                <div>
+                  <h2 className="section-heading" style={{ margin: 0 }}>
+                    Tracking chapter
+                  </h2>
+                  <p className="section-sub">Tailors predictions &amp; Insights to your current goal</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="cal-nav-btn"
+                aria-label="Close"
+                onClick={() => setShowGoalSwitcher(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="sheet-body">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(Object.keys(GOAL_LABELS) as UserGoal[]).map((goalKey) => {
+                  const selected = settings.goal === goalKey;
+                  return (
+                    <button
+                      key={goalKey}
+                      type="button"
+                      className={`layout-drawer-row ${selected ? 'selected' : ''}`}
+                      style={{ cursor: 'pointer', textAlign: 'left', width: '100%' }}
+                      onClick={() => {
+                        void handleUpdateSettings({ ...settings, goal: goalKey });
+                        setShowGoalSwitcher(false);
+                        showToast(`Switched to ${GOAL_LABELS[goalKey]}.`);
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, fontSize: '0.94rem' }}>
+                        {GOAL_LABELS[goalKey]}
+                      </span>
+                      {selected && <Check size={16} color="var(--accent-menstrual)" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setShowGoalSwitcher(false);
+                  setTab('profile');
+                }}
+              >
+                Open full cycle &amp; profile settings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showAiModal && (
         <KuhuAiModal

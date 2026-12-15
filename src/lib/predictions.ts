@@ -34,10 +34,9 @@ export function extractCycles(logs: DailyLog[]): CycleSpan[] {
   for (let i = 1; i < periodDates.length; i += 1) {
     const d = periodDates[i];
     const gap = diffDays(currentEnd, d);
-    const daysFromCycleStart = diffDays(currentStart, d);
-    // Allow a 1-day gap anywhere inside a bleed, or up to a 3-day pause within the first 10 days
-    // of the same period so brief mid-period pauses don't split into two fake short cycles.
-    if (gap <= 2 || (gap <= 4 && daysFromCycleStart <= 10)) {
+    // Allow at most a 1-day gap inside the same menstrual bleed; >= 2 dry days starts a new logged span
+    // so logging a new period a few days later anchors predictions from the new logged date.
+    if (gap <= 2) {
       currentEnd = d;
       dayCount += 1;
     } else {
@@ -300,8 +299,8 @@ export function computePrediction(
   const isPeriodDelayed = daysUntilRawNext < 0;
   const daysLate = isPeriodDelayed ? Math.abs(daysUntilRawNext) : 0;
 
-  // For future calendar forecast blocks, if already overdue, project upcoming cycles from tomorrow
-  const futureAnchorStart = isPeriodDelayed ? addDays(referenceDate, 1) : rawNextPeriodStart;
+  // When delayed, don't keep moving a 5-day predicted period onto tomorrow every day;
+  // show the delay on overdue days and project subsequent cycles from rawNextPeriodStart.
   const nextPeriodEnd = addDays(rawNextPeriodStart, averagePeriodLength - 1);
   const rangeSpread = Math.max(0, configuredMax - configuredMin);
   let nextPeriodWindowMin: string;
@@ -312,19 +311,22 @@ export function computePrediction(
     nextPeriodWindowMin = rawMin >= referenceDate ? rawMin : referenceDate;
     nextPeriodWindowMax = rawMax >= nextPeriodWindowMin ? rawMax : nextPeriodWindowMin;
   } else {
-    const band = Math.max(
-      1,
-      Math.min(6, Math.max(Math.ceil(cycleLengthStdDev), Math.ceil(rangeSpread / 2)))
-    );
+    const band =
+      validCycleLengths.length >= 1
+        ? Math.max(1, Math.min(6, Math.ceil(cycleLengthStdDev)))
+        : Math.max(1, Math.min(6, Math.ceil(rangeSpread / 2)));
     nextPeriodWindowMin = addDays(rawNextPeriodStart, -band);
     nextPeriodWindowMax = addDays(rawNextPeriodStart, band);
   }
 
   const predictedFuturePeriods: Array<{ start: string; end: string }> = [];
-  for (let i = 0; i < 4; i += 1) {
-    const start = addDays(futureAnchorStart, i * averageCycleLength);
+  const startOffset = isPeriodDelayed ? 1 : 0;
+  for (let i = startOffset; i < startOffset + 4; i += 1) {
+    const start = addDays(rawNextPeriodStart, i * averageCycleLength);
     const end = addDays(start, averagePeriodLength - 1);
-    predictedFuturePeriods.push({ start, end });
+    if (end >= referenceDate) {
+      predictedFuturePeriods.push({ start, end });
+    }
   }
 
   let currentPhase: CyclePhase = 'follicular';

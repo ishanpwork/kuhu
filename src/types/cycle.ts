@@ -64,6 +64,13 @@ export interface CycleSpan {
   periodLength: number;
 }
 
+export type TodaySectionId = 'ticker' | 'hero' | 'strip' | 'whisper' | 'checkin';
+
+export interface TodayLayoutConfig {
+  order: TodaySectionId[];
+  hidden: TodaySectionId[];
+}
+
 export interface UserSettings {
   displayName: string;
   customNote?: string;
@@ -96,6 +103,8 @@ export interface UserSettings {
   /** User-added custom symptom or mood labels */
   customSymptoms?: string[];
   customMoods?: string[];
+  /** Custom ordering & visibility of Today screen sections */
+  todayLayout?: TodayLayoutConfig;
 }
 
 export interface CyclePrediction {

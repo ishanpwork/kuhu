@@ -757,6 +757,105 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
+.cal-title-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-paper);
+  color: var(--ink-primary);
+  border-radius: var(--radius-pill);
+  padding: 6px 12px;
+  font-family: var(--font-display);
+  font-size: 1.04rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.cal-jump-picker {
+  background: var(--bg-paper);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cal-jump-years {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-jump-months {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-swipe-stage {
+  touch-action: pan-y;
+  will-change: transform;
+}
+
+.layout-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layout-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-paper);
+}
+
+.layout-drawer-row.selected {
+  border-color: var(--accent-menstrual);
+  background: var(--accent-menstrual-soft);
+}
+
+.layout-drawer-row.muted {
+  opacity: 0.88;
+}
+
+.layout-drawer-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.layout-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.layout-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.layout-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .cal-weekdays,
 .cal-grid {
   display: grid;
