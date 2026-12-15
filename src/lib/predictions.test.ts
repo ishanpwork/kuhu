@@ -110,7 +110,14 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     expect(day1.isLoggedPeriod).toBe(true);
     expect(day1.isPredictedPeriod).toBe(false);
 
-    for (const d of ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']) {
+    // On Day 2 (referenceDate = 2026-12-02), flow is auto-running so Day 2 is active/solid
+    // without requiring the user to re-log flow, while Days 3-5 ahead are red circles.
+    const day2 = buildDaySummary('2026-12-02', logMap, pred, '2026-12-02');
+    expect(day2.isLoggedPeriod).toBe(true);
+    expect(day2.isPredictedPeriod).toBe(false);
+    expect(day2.phase).toBe('menstrual');
+
+    for (const d of ['2026-12-03', '2026-12-04', '2026-12-05']) {
       const s = buildDaySummary(d, logMap, pred, '2026-12-02');
       expect(s.isLoggedPeriod).toBe(false);
       expect(s.isPredictedPeriod).toBe(true);

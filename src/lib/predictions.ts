@@ -381,13 +381,19 @@ export function buildDaySummary(
   referenceDate: string = todayKey()
 ): DaySummary {
   const log = logMap.get(dateKey);
-  const isLoggedPeriod = log ? isPeriodFlow(log.flow) : false;
+  const explicitLoggedPeriod = log ? isPeriodFlow(log.flow) : false;
   const isSpotting = log ? log.flow === 'spotting' : false;
 
   const inPredictedCurrent =
     Boolean(prediction.predictedCurrentPeriod) &&
     dateKey >= (prediction.predictedCurrentPeriod as { start: string; end: string }).start &&
     dateKey <= (prediction.predictedCurrentPeriod as { start: string; end: string }).end;
+
+  // Once Day 1 is logged, flow continues automatically for elapsed days up to referenceDate
+  // until the period ends (or reaches typical length); days strictly ahead (> referenceDate)
+  // appear as predicted red circles.
+  const isAutoRunningPeriod = !explicitLoggedPeriod && inPredictedCurrent && dateKey <= referenceDate;
+  const isLoggedPeriod = explicitLoggedPeriod || isAutoRunningPeriod;
 
   const inPredictedFuture = prediction.predictedFuturePeriods.some(
     (p) => dateKey >= p.start && dateKey <= p.end

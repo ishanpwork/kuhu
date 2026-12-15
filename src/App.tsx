@@ -411,9 +411,25 @@ export const App: React.FC = () => {
     if (!silentToast) showToast(getSaveToast(nextLog, settings.displayName));
   };
 
+  const fillRunningPeriodDays = async (startKey: string, endKey: string) => {
+    let cursor = startKey;
+    while (cursor <= endKey) {
+      const existing = logMap.get(cursor) ?? createEmptyLog(cursor);
+      if (!isPeriodFlow(existing.flow)) {
+        await handleSaveLog(
+          { ...existing, flow: 'medium', updatedAt: new Date().toISOString() },
+          true
+        );
+      }
+      cursor = addDays(cursor, 1);
+    }
+  };
+
   const handleTogglePeriodForDate = async (dateKey: string) => {
     const existing = logMap.get(dateKey) ?? createEmptyLog(dateKey);
-    const wasPeriod = isPeriodFlow(existing.flow);
+    const summary = buildDaySummary(dateKey, logMap, prediction, today);
+    const wasExplicitPeriod = isPeriodFlow(existing.flow);
+    const wasPeriod = summary.isLoggedPeriod;
     const nextFlow = wasPeriod ? 'none' : 'medium';
 
     // Update periodEndedDates overrides so unmarking inside an active period trims days ahead,
@@ -427,13 +443,13 @@ export const App: React.FC = () => {
         dateKey > activeStart &&
         dateKey <= prediction.predictedCurrentPeriod.end
       ) {
+        await fillRunningPeriodDays(activeStart, addDays(dateKey, -1));
         endedMap[activeStart] = addDays(dateKey, -1);
         endedChanged = true;
       } else if (wasPeriod && dateKey === activeStart && endedMap[activeStart]) {
         delete endedMap[activeStart];
         endedChanged = true;
       } else if (!wasPeriod && endedMap[activeStart] && dateKey > endedMap[activeStart]) {
-        // Lifting cap when user logs bleeding past the previous early-end cap
         if (diffDays(activeStart, dateKey) <= 12) {
           delete endedMap[activeStart];
           endedChanged = true;
@@ -454,10 +470,13 @@ export const App: React.FC = () => {
         dateKey < prediction.predictedCurrentPeriod.start ||
         dateKey > addDays(prediction.predictedCurrentPeriod.end, 2));
 
-    await handleSaveLog(
-      { ...existing, flow: nextFlow, updatedAt: new Date().toISOString() },
-      isStartingNewPeriod
-    );
+    if (wasExplicitPeriod || !wasPeriod) {
+      await handleSaveLog(
+        { ...existing, flow: nextFlow, updatedAt: new Date().toISOString() },
+        isStartingNewPeriod || (wasPeriod && dateKey > (activeStart ?? ''))
+      );
+    }
+
     if (isStartingNewPeriod) {
       const ahead = Math.max(0, prediction.averagePeriodLength - 1);
       showToast(
@@ -465,6 +484,8 @@ export const App: React.FC = () => {
           ? `Day 1 logged · ${ahead} expected day${ahead === 1 ? '' : 's'} marked ahead.`
           : 'Period Day 1 logged.'
       );
+    } else if (wasPeriod && activeStart && dateKey > activeStart) {
+      showToast(`Period ended · ${diffDays(activeStart, dateKey)}d recorded.`);
     }
   };
 
@@ -476,17 +497,19 @@ export const App: React.FC = () => {
     const isEndedHere = Boolean(activeStart && settings.periodEndedDates?.[activeStart] === dateKey);
 
     if (
-      summary.isLoggedPeriod &&
+      (summary.isLoggedPeriod || summary.isPredictedPeriod) &&
       activeStart &&
       dayOffset !== null &&
       dayOffset >= 2 &&
-      !isEndedHere &&
-      prediction.predictedCurrentPeriod &&
-      dateKey < prediction.predictedCurrentPeriod.end
+      !isEndedHere
     ) {
-      const nextEnded = { ...(settings.periodEndedDates ?? {}), [activeStart]: dateKey };
+      const manuallyLoggedOnDate = isPeriodFlow(logMap.get(dateKey)?.flow ?? 'none');
+      const endKey = manuallyLoggedOnDate ? dateKey : addDays(dateKey, -1);
+      await fillRunningPeriodDays(activeStart, endKey);
+      const nextEnded = { ...(settings.periodEndedDates ?? {}), [activeStart]: endKey };
       await handleUpdateSettings({ ...settings, periodEndedDates: nextEnded });
-      showToast(`Period ended on ${formatShortDate(dateKey)}.`);
+      const totalDays = diffDays(activeStart, endKey) + 1;
+      showToast(`Period ended · ${totalDays}d recorded.`);
       return;
     }
 
@@ -1015,6 +1038,7 @@ export const App: React.FC = () => {
           <DailyLogSheet
             dateKey={editingDate}
             initialLog={logMap.get(editingDate)}
+            isActivePeriodDay={editingSummary.isLoggedPeriod}
             cycleDay={editingSummary.cycleDay}
             phase={editingSummary.phase}
             customSymptoms={settings.customSymptoms}

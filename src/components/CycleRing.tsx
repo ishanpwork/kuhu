@@ -291,7 +291,7 @@ export const CycleRing: React.FC<CycleRingProps> = ({
               ? 'End period'
               : 'Unlog period'
             : isSelectedPredictedPeriod
-              ? 'Log flow'
+              ? 'End period'
               : selectedDateLabel
                 ? `Period · ${selectedDateLabel}`
                 : 'Period'}

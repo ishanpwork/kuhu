@@ -32,6 +32,7 @@ import {
 interface DailyLogSheetProps {
   dateKey: string;
   initialLog?: DailyLog;
+  isActivePeriodDay?: boolean;
   cycleDay?: number | null;
   phase?: CyclePhase | null;
   customSymptoms?: string[];
@@ -76,6 +77,7 @@ const PHASE_LABELS: Record<CyclePhase, string> = {
 export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
   dateKey,
   initialLog,
+  isActivePeriodDay = false,
   cycleDay = null,
   phase = null,
   customSymptoms = [],
@@ -85,7 +87,13 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
   onSave,
   onClose,
 }) => {
-  const [draft, setDraft] = useState<DailyLog>(() => initialLog ?? createEmptyLog(dateKey));
+  const [draft, setDraft] = useState<DailyLog>(() => {
+    const base = initialLog ?? createEmptyLog(dateKey);
+    if (isActivePeriodDay && base.flow === 'none') {
+      return { ...base, flow: 'medium' };
+    }
+    return base;
+  });
   const [newSymptom, setNewSymptom] = useState('');
   const [newMood, setNewMood] = useState('');
   const [addingSymptom, setAddingSymptom] = useState(false);
