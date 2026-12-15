@@ -98,7 +98,7 @@ export function getDailyPepNote(
   if (prediction.currentCycleDay === null) {
     return {
       title: `Ready when you are, ${who}`,
-      body: 'Log your last period in the Calendar or import your Flo export in Profile.',
+      body: 'Log your last period in the Calendar or import your cycle export in Profile.',
     };
   }
 
@@ -142,6 +142,12 @@ export function getDailyPepNote(
   }
 
   if (prediction.currentPhase === 'luteal') {
+    if (prediction.isPeriodDelayed && prediction.daysLate > 0) {
+      return {
+        title: 'Period delayed',
+        body: `Cycle Day ${prediction.currentCycleDay ?? '—'} (${prediction.daysLate}d past expected). Cycles naturally shift—log Day 1 whenever flow begins.`,
+      };
+    }
     if (prediction.daysUntilNextPeriod !== null && prediction.daysUntilNextPeriod <= 4) {
       return {
         title: tone === 'sassy_funny' ? 'Zero nonsense buffer' : 'Pre-period buffer zone',

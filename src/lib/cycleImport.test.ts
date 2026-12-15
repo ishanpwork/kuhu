@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { getBrandTitle } from './copy';
-import { parseFloOrBackupText } from './floImport';
+import { parseCycleExportText } from './cycleImport';
 import { DEFAULT_SETTINGS } from './storage';
 
-describe('Flo data importer (JSON & CSV)', () => {
-  it('imports Flo operational_data JSON with NCycle and NPointEvent schemas', () => {
-    const floExport = JSON.stringify({
+describe('Cycle data importer (JSON & CSV)', () => {
+  it('imports operational_data JSON with cycles and point_events schemas', () => {
+    const cycleExport = JSON.stringify({
       operational_data: {
         preferences: { cycle_length: 29, period_length: 4 },
         cycles: [
@@ -48,11 +48,14 @@ describe('Flo data importer (JSON & CSV)', () => {
       },
     });
 
-    const result = parseFloOrBackupText(floExport, DEFAULT_SETTINGS);
-    expect(result.sourceKind).toBe('flo_json');
+    const result = parseCycleExportText(cycleExport, DEFAULT_SETTINGS);
+    expect(result.sourceKind).toBe('cycle_json');
     expect(result.importedDays).toBe(10);
     expect(result.backup.settings.defaultCycleLength).toBe(29);
     expect(result.backup.settings.defaultPeriodLength).toBe(4);
+    expect(result.backup.settings.cycleLengthRangeConfigured).toBe(true);
+    expect(result.backup.settings.cycleLengthMin).toBe(29);
+    expect(result.backup.settings.cycleLengthMax).toBe(29);
 
     const oct1 = result.backup.logs.find((l) => l.date === '2026-10-01')!;
     expect(oct1.flow).toBe('light');
@@ -77,7 +80,7 @@ describe('Flo data importer (JSON & CSV)', () => {
       '2026-11-02,medium,Bloating,Happy,36.35,',
     ].join('\n');
 
-    const result = parseFloOrBackupText(csv, DEFAULT_SETTINGS);
+    const result = parseCycleExportText(csv, DEFAULT_SETTINGS);
     expect(result.sourceKind).toBe('csv');
     expect(result.importedDays).toBe(2);
     expect(result.backup.logs[0].flow).toBe('heavy');

@@ -3,19 +3,24 @@ import {
   ChevronDown,
   ChevronUp,
   Droplets,
+  HeartHandshake,
   HeartPulse,
   MessageSquare,
+  Plus,
   Smile,
   Sparkles,
   Thermometer,
+  Trash2,
   X,
 } from 'lucide-react';
 import { createEmptyLog } from '../lib/storage';
 import { formatShortDate } from '../lib/dates';
 import { FlowGlyph, SymptomIcon } from './SymbolIcons';
 import {
+  CARE_ACTION_OPTIONS,
   MOOD_OPTIONS,
   SYMPTOM_OPTIONS,
+  type CyclePhase,
   type DailyLog,
   type DischargeType,
   type FlowIntensity,
@@ -27,6 +32,12 @@ import {
 interface DailyLogSheetProps {
   dateKey: string;
   initialLog?: DailyLog;
+  cycleDay?: number | null;
+  phase?: CyclePhase | null;
+  customSymptoms?: string[];
+  customMoods?: string[];
+  onAddCustomSymptom?: (label: string) => void;
+  onAddCustomMood?: (label: string) => void;
   onSave: (log: DailyLog) => void;
   onClose: () => void;
 }
@@ -53,19 +64,43 @@ const DISCHARGE_OPTIONS: Array<{ value: DischargeType; label: string }> = [
 const PRIMARY_SYMPTOM_COUNT = 6;
 const PRIMARY_MOOD_COUNT = 4;
 
+const PHASE_LABELS: Record<CyclePhase, string> = {
+  menstrual: 'Period phase',
+  follicular: 'Follicular phase',
+  fertile: 'Fertile window',
+  ovulation: 'Ovulation day',
+  luteal: 'Luteal phase',
+  pregnancy: 'Pregnancy',
+};
+
 export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
   dateKey,
   initialLog,
+  cycleDay = null,
+  phase = null,
+  customSymptoms = [],
+  customMoods = [],
+  onAddCustomSymptom,
+  onAddCustomMood,
   onSave,
   onClose,
 }) => {
   const [draft, setDraft] = useState<DailyLog>(() => initialLog ?? createEmptyLog(dateKey));
+  const [newSymptom, setNewSymptom] = useState('');
+  const [newMood, setNewMood] = useState('');
+  const [addingSymptom, setAddingSymptom] = useState(false);
+  const [addingMood, setAddingMood] = useState(false);
+
+  const allSymptoms = Array.from(
+    new Set([...SYMPTOM_OPTIONS, ...customSymptoms, ...draft.symptoms])
+  );
+  const allMoods = Array.from(new Set([...MOOD_OPTIONS, ...customMoods, ...draft.moods]));
 
   const hasSecondarySymptom = draft.symptoms.some(
-    (s) => !SYMPTOM_OPTIONS.slice(0, PRIMARY_SYMPTOM_COUNT).includes(s as (typeof SYMPTOM_OPTIONS)[number])
+    (s) => !allSymptoms.slice(0, PRIMARY_SYMPTOM_COUNT).includes(s)
   );
   const hasSecondaryMood = draft.moods.some(
-    (m) => !MOOD_OPTIONS.slice(0, PRIMARY_MOOD_COUNT).includes(m as (typeof MOOD_OPTIONS)[number])
+    (m) => !allMoods.slice(0, PRIMARY_MOOD_COUNT).includes(m)
   );
   const hasVitals =
     draft.discharge !== 'none' ||
@@ -78,14 +113,14 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
     draft.sleepHours !== undefined ||
     draft.waterGlasses !== undefined;
 
-  const [showAllSymptoms, setShowAllSymptoms] = useState(hasSecondarySymptom);
-  const [showAllMoods, setShowAllMoods] = useState(hasSecondaryMood);
+  const [showAllSymptoms, setShowAllSymptoms] = useState(hasSecondarySymptom || customSymptoms.length > 0);
+  const [showAllMoods, setShowAllMoods] = useState(hasSecondaryMood || customMoods.length > 0);
   const [showVitals, setShowVitals] = useState(hasVitals);
 
   const visibleSymptoms = showAllSymptoms
-    ? SYMPTOM_OPTIONS
-    : SYMPTOM_OPTIONS.slice(0, PRIMARY_SYMPTOM_COUNT);
-  const visibleMoods = showAllMoods ? MOOD_OPTIONS : MOOD_OPTIONS.slice(0, PRIMARY_MOOD_COUNT);
+    ? allSymptoms
+    : allSymptoms.slice(0, PRIMARY_SYMPTOM_COUNT);
+  const visibleMoods = showAllMoods ? allMoods : allMoods.slice(0, PRIMARY_MOOD_COUNT);
 
   const vitalsSummaryParts: string[] = [];
   if (draft.bbtCelsius !== undefined) vitalsSummaryParts.push(`${draft.bbtCelsius}°C`);
@@ -101,6 +136,43 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
     onClose();
   };
 
+  const handleClearDay = () => {
+    onSave(createEmptyLog(dateKey));
+    onClose();
+  };
+
+  const handleCommitCustomSymptom = () => {
+    const clean = newSymptom.trim();
+    if (!clean) {
+      setAddingSymptom(false);
+      return;
+    }
+    onAddCustomSymptom?.(clean);
+    setDraft((d) => ({
+      ...d,
+      symptoms: d.symptoms.includes(clean) ? d.symptoms : [...d.symptoms, clean],
+    }));
+    setNewSymptom('');
+    setAddingSymptom(false);
+    setShowAllSymptoms(true);
+  };
+
+  const handleCommitCustomMood = () => {
+    const clean = newMood.trim();
+    if (!clean) {
+      setAddingMood(false);
+      return;
+    }
+    onAddCustomMood?.(clean);
+    setDraft((d) => ({
+      ...d,
+      moods: d.moods.includes(clean) ? d.moods : [...d.moods, clean],
+    }));
+    setNewMood('');
+    setAddingMood(false);
+    setShowAllMoods(true);
+  };
+
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={`Check-in for ${dateKey}`}>
       <div className="sheet-panel">
@@ -109,7 +181,10 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
             <h2 className="section-heading" style={{ margin: 0 }}>
               Check-in · {formatShortDate(dateKey)}
             </h2>
-            <p className="section-sub">{dateKey}</p>
+            <p className="section-sub">
+              {cycleDay ? `Cycle Day ${cycleDay}` : dateKey}
+              {phase ? ` · ${PHASE_LABELS[phase]}` : ''}
+            </p>
           </div>
           <button type="button" className="cal-nav-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
@@ -164,9 +239,42 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
               >
                 {showAllSymptoms
                   ? 'Less'
-                  : `+${SYMPTOM_OPTIONS.length - PRIMARY_SYMPTOM_COUNT} more`}
+                  : `+${Math.max(0, allSymptoms.length - PRIMARY_SYMPTOM_COUNT)} more`}
               </button>
+              {!addingSymptom && (
+                <button
+                  type="button"
+                  className="chip"
+                  style={{ borderStyle: 'dashed', color: 'var(--ink-secondary)' }}
+                  onClick={() => setAddingSymptom(true)}
+                >
+                  <Plus size={13} />
+                  Custom
+                </button>
+              )}
             </div>
+            {addingSymptom && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <input
+                  type="text"
+                  className="text-input"
+                  placeholder="Add body signal..."
+                  value={newSymptom}
+                  onChange={(e) => setNewSymptom(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCommitCustomSymptom();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={handleCommitCustomSymptom}
+                >
+                  Add
+                </button>
+              </div>
+            )}
           </div>
 
           <div>
@@ -191,9 +299,44 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
                 style={{ borderStyle: 'dashed', color: 'var(--accent-menstrual)' }}
                 onClick={() => setShowAllMoods((v) => !v)}
               >
-                {showAllMoods ? 'Less' : `+${MOOD_OPTIONS.length - PRIMARY_MOOD_COUNT} more`}
+                {showAllMoods
+                  ? 'Less'
+                  : `+${Math.max(0, allMoods.length - PRIMARY_MOOD_COUNT)} more`}
               </button>
+              {!addingMood && (
+                <button
+                  type="button"
+                  className="chip"
+                  style={{ borderStyle: 'dashed', color: 'var(--ink-secondary)' }}
+                  onClick={() => setAddingMood(true)}
+                >
+                  <Plus size={13} />
+                  Custom
+                </button>
+              )}
             </div>
+            {addingMood && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <input
+                  type="text"
+                  className="text-input"
+                  placeholder="Add mood..."
+                  value={newMood}
+                  onChange={(e) => setNewMood(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCommitCustomMood();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ flex: '0 0 auto' }}
+                  onClick={handleCommitCustomMood}
+                >
+                  Add
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Progressive Disclosure: Vitals, BBT, Tests & Fluid */}
@@ -410,6 +553,34 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
             )}
           </div>
 
+            <div>
+              <span className="field-label field-label-icon">
+                <HeartHandshake size={14} aria-hidden="true" />
+                Care &amp; comfort
+                {draft.careUpdatedBy ? ` · Helper: ${draft.careUpdatedBy}` : ''}
+              </span>
+              <div className="chip-group">
+                {CARE_ACTION_OPTIONS.map((care) => {
+                  const selected = (draft.careActions ?? []).includes(care);
+                  return (
+                    <button
+                      key={care}
+                      type="button"
+                      className={`chip ${selected ? 'active fertile' : ''}`}
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          careActions: toggleInList(d.careActions ?? [], care),
+                        }))
+                      }
+                    >
+                      {care}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
           <div>
             <label className="field-label field-label-icon" htmlFor="notes-input">
               <MessageSquare size={14} aria-hidden="true" />
@@ -425,9 +596,23 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
             />
           </div>
 
-          <button type="button" className="btn-primary" onClick={handleSave}>
-            Save check-in
-          </button>
+          <div className="hero-actions" style={{ marginTop: 0 }}>
+            {initialLog && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ flex: '0 0 auto', color: 'var(--accent-menstrual)' }}
+                onClick={handleClearDay}
+                aria-label="Clear day log"
+              >
+                <Trash2 size={16} />
+                Clear
+              </button>
+            )}
+            <button type="button" className="btn-primary" onClick={handleSave}>
+              Save check-in
+            </button>
+          </div>
         </div>
       </div>
     </div>

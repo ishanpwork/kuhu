@@ -5,8 +5,12 @@ import {
   ChevronUp,
   Copy,
   Download,
+  HeartHandshake,
   Lock,
   Palette,
+  Pause,
+  Play,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Smartphone,
@@ -16,15 +20,24 @@ import {
   Watch,
 } from 'lucide-react';
 import { buildScriptableWidgetCode, buildShortcutPushUrl } from '../lib/appleHealthBridge';
-import { parseFloOrBackupText } from '../lib/floImport';
-import { isGeminiAvailable } from '../lib/geminiAi';
+import {
+  buildCareSnapshot,
+  createCareCircleConfig,
+  pushCareSnapshotToRelay,
+  revokeCareCircleOnRelay,
+} from '../lib/careCircle';
+import { parseCycleExportText } from '../lib/cycleImport';
+import { getGeminiProxyUrl, isGeminiAvailable } from '../lib/geminiAi';
 import { createEmptyLog, exportSafeBackupToDevice, hashPin } from '../lib/storage';
 import { formatShortDate, todayKey } from '../lib/dates';
+import { CareCircleInviteCard } from './CareCircleInviteCard';
 import { CycleRangePicker } from './CycleRangePicker';
 import {
+  CARE_ROLE_LABELS,
   GOAL_LABELS,
   type AppBackup,
   type BrandMode,
+  type CareRole,
   type CopyTone,
   type CyclePrediction,
   type DailyLog,
@@ -44,9 +57,10 @@ interface ProfileViewProps {
   onLoadDemoData: () => void;
   onClearAll: () => void;
   onReplayOnboarding: () => void;
+  onPreviewCarerUrl?: (url: string) => void;
 }
 
-type SectionKey = 'style' | 'ai' | 'bridge' | 'data' | 'cycle' | 'pin';
+type SectionKey = 'care' | 'style' | 'ai' | 'bridge' | 'data' | 'cycle' | 'pin';
 
 const THEME_OPTIONS: Array<{ id: ThemeId; label: string; swatches: [string, string, string] }> = [
   { id: 'rose_cream', label: 'Editorial Blush Luxe', swatches: ['#FDF8F8', '#7C2645', '#246858'] },
@@ -78,6 +92,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onLoadDemoData,
   onClearAll,
   onReplayOnboarding,
+  onPreviewCarerUrl,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pinDraft, setPinDraft] = useState('');
@@ -85,6 +100,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<SectionKey | null>(null);
   const [showBridgeGuide, setShowBridgeGuide] = useState(false);
+  const [replacingCare, setReplacingCare] = useState(false);
+  const [careNameDraft, setCareNameDraft] = useState('');
+  const [careRoleDraft, setCareRoleDraft] = useState<CareRole>(settings.careCircle?.role ?? 'partner');
+  const [careBusy, setCareBusy] = useState(false);
 
   const toggleSection = (key: SectionKey) => {
     setOpenSection((prev) => (prev === key ? null : key));
@@ -114,11 +133,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const result = parseFloOrBackupText(text, settings);
+      const result = parseCycleExportText(text, settings);
       await onImportBackup(result.backup);
       const sourceLabel =
-        result.sourceKind === 'flo_json'
-          ? 'Flo JSON export'
+        result.sourceKind === 'cycle_json'
+          ? 'Cycle JSON export'
           : result.sourceKind === 'csv'
             ? 'CSV export'
             : result.sourceKind === 'apple_health_xml'
@@ -171,6 +190,70 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const activeThemeLabel =
     THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Editorial Blush Luxe';
   const activeToneLabel = TONE_OPTIONS.find((t) => t.id === settings.copyTone)?.label ?? 'Warm';
+  const relayUrl = getGeminiProxyUrl();
+
+  const handleSaveCareSlot = async () => {
+    if (careBusy) return;
+    setCareBusy(true);
+    try {
+      if (settings.careCircle?.circleId && relayUrl) {
+        void revokeCareCircleOnRelay(relayUrl, settings.careCircle.circleId);
+      }
+      const nextCircle = await createCareCircleConfig(careNameDraft, careRoleDraft);
+      const nextSettings: UserSettings = {
+        ...settings,
+        careCircle: nextCircle,
+        careCirclePromptCompleted: true,
+        careCircleGapSnoozedUntil: undefined,
+      };
+      onUpdateSettings(nextSettings);
+      if (relayUrl) {
+        const snap = buildCareSnapshot(prediction, logs, nextSettings);
+        void pushCareSnapshotToRelay(relayUrl, nextCircle, snap);
+      }
+      setCareNameDraft('');
+      setReplacingCare(false);
+      setStatusMsg(`Care Circle active for ${nextCircle.carerName} (old links revoked).`);
+    } finally {
+      setCareBusy(false);
+    }
+  };
+
+  const handleToggleCarePause = () => {
+    if (!settings.careCircle) return;
+    const nextStatus = settings.careCircle.status === 'paused' ? 'active' : 'paused';
+    const nowIso = new Date().toISOString();
+    const updatedCircle = {
+      ...settings.careCircle,
+      status: nextStatus as 'active' | 'paused',
+      updatedAt: nowIso,
+      lastCheckInAt: nowIso,
+    };
+    const nextSettings: UserSettings = { ...settings, careCircle: updatedCircle };
+    onUpdateSettings(nextSettings);
+    if (relayUrl) {
+      const snap = buildCareSnapshot(prediction, logs, nextSettings);
+      void pushCareSnapshotToRelay(relayUrl, updatedCircle, snap);
+    }
+    setStatusMsg(
+      nextStatus === 'paused'
+        ? `Care Circle paused for ${updatedCircle.carerName}.`
+        : `Care Circle resumed for ${updatedCircle.carerName}.`
+    );
+  };
+
+  const handleRemoveCareSlot = () => {
+    if (!settings.careCircle) return;
+    if (relayUrl) {
+      void revokeCareCircleOnRelay(relayUrl, settings.careCircle.circleId);
+    }
+    const next = { ...settings };
+    delete next.careCircle;
+    next.careCirclePromptCompleted = true;
+    onUpdateSettings(next);
+    setReplacingCare(false);
+    setStatusMsg('Care Circle helper removed and link revoked.');
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -225,6 +308,145 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             ))}
           </div>
         </div>
+      </section>
+
+      {/* Accordion 0: Care Circle (1-person slot) */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'care'}
+          onClick={() => toggleSection('care')}
+        >
+          <span className="accordion-title-wrap">
+            <HeartHandshake size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Care Circle</span>
+              <span className="accordion-sub">
+                {settings.careCircle
+                  ? `${settings.careCircle.carerName} · ${CARE_ROLE_LABELS[settings.careCircle.role]} · ${settings.careCircle.status === 'paused' ? 'Paused' : 'Active'}`
+                  : '1 trusted helper slot · Not set'}
+              </span>
+            </span>
+          </span>
+          {openSection === 'care' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'care' && (
+          <div className="accordion-body">
+            {(!settings.careCircle || replacingCare) ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <p className="section-sub" style={{ margin: 0 }}>
+                  {replacingCare
+                    ? 'Replacing your 1 Care Circle slot issues a fresh QR & link and revokes the previous one.'
+                    : 'Invite 1 trusted person to log flow, symptoms, and comfort care, view Care Advice, and ask Care AI—never your private notes.'}
+                </p>
+                <div>
+                  <label className="field-label" htmlFor="profile-care-name">
+                    Helper&apos;s name (1 slot)
+                  </label>
+                  <input
+                    id="profile-care-name"
+                    type="text"
+                    placeholder="e.g. Aarav, Mom, Maya..."
+                    className="text-input"
+                    value={careNameDraft}
+                    onChange={(e) => setCareNameDraft(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <span className="field-label">Relationship</span>
+                  <div className="chip-group">
+                    {(Object.keys(CARE_ROLE_LABELS) as CareRole[]).map((roleKey) => (
+                      <button
+                        key={roleKey}
+                        type="button"
+                        className={`chip ${careRoleDraft === roleKey ? 'active menstrual' : ''}`}
+                        onClick={() => setCareRoleDraft(roleKey)}
+                      >
+                        {CARE_ROLE_LABELS[roleKey]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="hero-actions" style={{ marginTop: 0 }}>
+                  {replacingCare && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setReplacingCare(false)}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={careBusy}
+                    onClick={() => void handleSaveCareSlot()}
+                  >
+                    {careBusy
+                      ? 'Saving...'
+                      : replacingCare
+                        ? 'Replace & generate QR'
+                        : 'Create Care Circle link'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <CareCircleInviteCard
+                  careCircle={settings.careCircle}
+                  prediction={prediction}
+                  logs={logs}
+                  settings={settings}
+                  onStatusToast={setStatusMsg}
+                  onPreviewCarerUrl={onPreviewCarerUrl}
+                />
+                <div className="hero-actions" style={{ marginTop: 0 }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleToggleCarePause}
+                  >
+                    {settings.careCircle.status === 'paused' ? (
+                      <>
+                        <Play size={15} />
+                        Resume
+                      </>
+                    ) : (
+                      <>
+                        <Pause size={15} />
+                        Pause
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setCareNameDraft('');
+                      setCareRoleDraft(settings.careCircle?.role ?? 'partner');
+                      setReplacingCare(true);
+                    }}
+                  >
+                    <RefreshCw size={15} />
+                    Replace
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ color: 'var(--accent-menstrual)' }}
+                  onClick={handleRemoveCareSlot}
+                >
+                  <Trash2 size={15} />
+                  Remove helper &amp; revoke link
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Accordion 1: Style & Voice */}
@@ -670,6 +892,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 }
               />
             </div>
+
+            {settings.goal !== 'track_pregnancy' && (
+              <button
+                type="button"
+                className={`chip ${settings.hideFertilePredictions ? 'active fertile' : ''}`}
+                style={{
+                  justifyContent: 'space-between',
+                  display: 'flex',
+                  width: '100%',
+                  marginTop: 12,
+                  padding: '11px 14px',
+                  gap: 12,
+                  textAlign: 'left',
+                  borderRadius: '16px',
+                }}
+                onClick={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    hideFertilePredictions: !settings.hideFertilePredictions,
+                  })
+                }
+              >
+                <span>Hide fertile &amp; ovulation predictions (e.g. on pill)</span>
+                <strong style={{ flexShrink: 0 }}>
+                  {settings.hideFertilePredictions ? 'On' : 'Off'}
+                </strong>
+              </button>
+            )}
           </div>
         )}
       </section>

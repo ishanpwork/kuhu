@@ -3,6 +3,8 @@ export type UserGoal = 'track_cycle' | 'get_pregnant' | 'track_pregnancy' | 'per
 export type ThemeId = 'celestial' | 'rose_cream' | 'peach_butter' | 'minimal_chic';
 export type CopyTone = 'warm_cheeky' | 'sweet_cozy' | 'sassy_funny';
 export type BrandMode = 'personal' | 'discreet' | 'classic';
+export type CareRole = 'partner' | 'mom' | 'sister' | 'friend' | 'other';
+export type CareCircleStatus = 'active' | 'paused';
 
 export type FlowIntensity = 'none' | 'spotting' | 'light' | 'medium' | 'heavy' | 'clots';
 
@@ -35,8 +37,23 @@ export interface DailyLog {
   waterGlasses?: number;
   sleepHours?: number;
   pillTaken?: boolean;
+  careActions?: string[];
+  careUpdatedBy?: string;
   notes: string;
   updatedAt: string;
+}
+
+export interface CareCircleConfig {
+  circleId: string;
+  circleKey: string;
+  carerName: string;
+  role: CareRole;
+  status: CareCircleStatus;
+  createdAt: string;
+  updatedAt: string;
+  lastSyncedAt?: string;
+  lastCheckInAt?: string;
+  checkInSnoozedUntil?: string;
 }
 
 export interface CycleSpan {
@@ -69,6 +86,16 @@ export interface UserSettings {
   backupSnoozedUntil?: string; // ISO timestamp if user tapped Later
   onboardingCompleted: boolean;
   namePromptCompleted?: boolean;
+  careCircle?: CareCircleConfig;
+  careCirclePromptCompleted?: boolean;
+  careCircleGapSnoozedUntil?: string;
+  /** Maps cycle startDate (YYYY-MM-DD) -> inclusive last bleeding date when ended early */
+  periodEndedDates?: Record<string, string>;
+  /** Optional toggle (e.g. hormonal birth control) to hide fertile/ovulation markers */
+  hideFertilePredictions?: boolean;
+  /** User-added custom symptom or mood labels */
+  customSymptoms?: string[];
+  customMoods?: string[];
 }
 
 export interface CyclePrediction {
@@ -84,6 +111,15 @@ export interface CyclePrediction {
   nextPeriodWindowMin: string | null;
   nextPeriodWindowMax: string | null;
   daysUntilNextPeriod: number | null;
+  isPeriodDelayed: boolean;
+  daysLate: number;
+  currentPeriodDuration: number | null;
+  currentPeriodExpectedDuration: number;
+  predictedCurrentPeriod: { start: string; end: string } | null;
+  previousCycle: CycleSpan | null;
+  completedCycleCount: number;
+  dataSource: 'user_history' | 'user_partial' | 'baseline';
+  cycleSpans: CycleSpan[];
   ovulationDate: string | null;
   ovulationConfirmedBy: 'estimate' | 'lh_test' | 'bbt_shift';
   fertileStart: string | null;
@@ -101,6 +137,7 @@ export interface DaySummary {
   isLoggedPeriod: boolean;
   isSpotting: boolean;
   isPredictedPeriod: boolean;
+  isDelayedPeriod: boolean;
   isFertile: boolean;
   isOvulation: boolean;
   phase: CyclePhase | null;
@@ -148,3 +185,21 @@ export const GOAL_LABELS: Record<UserGoal, string> = {
   track_pregnancy: 'Track pregnancy',
   perimenopause: 'Perimenopause',
 };
+
+export const CARE_ROLE_LABELS: Record<CareRole, string> = {
+  partner: 'Partner',
+  mom: 'Mom',
+  sister: 'Sister',
+  friend: 'Best friend',
+  other: 'Trusted helper',
+};
+
+export const CARE_ACTION_OPTIONS = [
+  'Heating pad',
+  'Warm tea',
+  'Pain relief',
+  'Meals / snacks',
+  'Water & electrolytes',
+  'Quiet rest',
+  'Errands covered',
+] as const;

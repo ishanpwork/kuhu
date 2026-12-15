@@ -8,6 +8,7 @@ import {
   type OvulationTestResult,
   type UserSettings,
 } from '../types/cycle';
+import type { CareSanitizedLog, CareSnapshot } from './careCircle';
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
@@ -353,5 +354,121 @@ Note: "${text.trim()}"`;
     };
   } catch {
     return parseNaturalCheckinOffline(text, base);
+  }
+}
+
+/**
+ * Builds a strictly de-identified, note-free context for Ask Care AI.
+ */
+export function buildDeidentifiedCareContext(
+  snapshot: CareSnapshot,
+  selectedLog?: CareSanitizedLog
+): string {
+  const active = selectedLog ?? snapshot.recentLogs[snapshot.recentLogs.length - 1];
+  const recentSummary = snapshot.recentLogs.slice(-5).map((l) => {
+    const parts = [l.date];
+    if (l.flow !== 'none') parts.push(`flow:${l.flow}`);
+    if (l.symptoms.length > 0) parts.push(`symptoms:[${l.symptoms.join(',')}]`);
+    if (l.careActions.length > 0) parts.push(`care:[${l.careActions.join(',')}]`);
+    return parts.join(' ');
+  });
+
+  return [
+    `Goal: ${snapshot.goal}`,
+    `Current cycle day: ${snapshot.prediction.currentCycleDay ?? 'unknown'}`,
+    `Current phase: ${snapshot.prediction.currentPhase ?? 'unknown'}`,
+    `Days until next period: ${snapshot.prediction.daysUntilNextPeriod ?? 'unknown'}`,
+    active
+      ? `Selected day (${active.date}): flow=${active.flow}, symptoms=[${active.symptoms.join(',')}], care=[${active.careActions.join(',')}]`
+      : 'Selected day: no symptoms logged yet',
+    `Recent non-private logs: ${recentSummary.length > 0 ? recentSummary.join(' | ') : 'none yet'}`,
+  ].join('\n');
+}
+
+export function answerCareAiOffline(
+  question: string,
+  snapshot: CareSnapshot,
+  selectedLog?: CareSanitizedLog
+): string {
+  const lower = question.toLowerCase();
+  const phase = snapshot.prediction.currentPhase;
+  const active = selectedLog ?? snapshot.recentLogs[snapshot.recentLogs.length - 1];
+  const symptoms = active?.symptoms ?? [];
+
+  if (/\b(cramp|pain|back|ache|hurt)\b/.test(lower) || symptoms.includes('Cramps')) {
+    return 'Warmth helps most right away: offer a heating pad on the lower belly or lower back, warm ginger or chamomile tea, and water. Taking small chores off her plate lets her rest comfortably. If pain feels severe or sudden, check in with a clinician.';
+  }
+  if (/\b(food|snack|eat|tea|drink|crav)\b/.test(lower)) {
+    if (phase === 'menstrual') {
+      return 'Warm, iron- and magnesium-friendly foods work great: ginger or peppermint tea, dark chocolate, warm soup, bananas, or roasted nuts—plus steady water or electrolytes.';
+    }
+    if (phase === 'luteal') {
+      return 'Slow-release carbs and magnesium help steady pre-period energy: oats, dark chocolate, yogurt with berries, avocado toast, or herbal tea.';
+    }
+    return 'Simple hydration (water or herbal tea) paired with a balanced snack like fruit, nuts, or warm soup is always welcome and easy on digestion.';
+  }
+  if (/\b(heavy|clot|bleed|soak|pad)\b/.test(lower) || active?.flow === 'heavy' || active?.flow === 'clots') {
+    return 'During heavier flow days, prioritize hydration with electrolytes, iron-rich meals, and plenty of rest. Offer to handle errands or standing chores. If bleeding soaks a pad or tampon every hour for 2+ hours, encourage medical advice.';
+  }
+  if (/\b(nausea|sick|stomach|bloat)\b/.test(lower)) {
+    return 'Keep scents light and offer small plain bites (crackers, toast, warm ginger tea) and slow sips of water rather than a large meal.';
+  }
+  if (/\b(hot flash|sweat|perimenopause|sleep|insomnia)\b/.test(lower)) {
+    return 'Cool comfort helps most: cold water nearby, breathable cotton layers, a quiet cool room before bed, and gentle wind-down time without screens.';
+  }
+  if (/\b(mood|anxious|sad|irritat|hover|say|support)\b/.test(lower)) {
+    return 'Low-pressure presence works best: offer one concrete option (“Tea, heating pad, or quiet hour?”) rather than open-ended questions, and handle one household task quietly.';
+  }
+  if (phase === 'menstrual') {
+    return 'During the menstrual phase, warmth (heating pad or warm tea), hydration, and lightening daily chores help most. Let her set the pace for rest or company.';
+  }
+  if (phase === 'luteal') {
+    return 'In the luteal phase, energy often dips closer to the next period. Cozy evenings, comforting snacks, patience, and keeping plans flexible are great support.';
+  }
+  if (phase === 'fertile' || phase === 'ovulation') {
+    return 'Energy is often brighter during the fertile window. Keep water handy, support light movement or time together, and log any symptoms or care actions anytime.';
+  }
+  return 'Focus on simple, practical comfort: keep water or warm tea nearby, ask before jumping into big plans, and check in lightly on cramps, sleep, or errands you can cover.';
+}
+
+export async function askCareAi(
+  apiKey: string | undefined,
+  question: string,
+  snapshot: CareSnapshot,
+  selectedLog?: CareSanitizedLog
+): Promise<{ reply: string; mode: 'gemini' | 'offline' }> {
+  if (!isGeminiAvailable(apiKey)) {
+    return {
+      reply: answerCareAiOffline(question, snapshot, selectedLog),
+      mode: 'offline',
+    };
+  }
+
+  const context = buildDeidentifiedCareContext(snapshot, selectedLog);
+  const systemPrompt = [
+    'You are Kuhu Care AI, guiding a trusted Care Circle helper (partner, family, or friend) on how to support someone warmly and practically.',
+    'Keep answers under 110 words, concrete, kind, and zero-jargon.',
+    'Never reveal or speculate on private notes, and never diagnose medical conditions; advise seeing a clinician for severe pain, fever, or soaking bleeding.',
+  ].join(' ');
+
+  try {
+    const reply = await callGemini(apiKey, {
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: [
+        {
+          parts: [
+            {
+              text: `De-identified cycle & care context:\n${context}\n\nHelper question:\n${question.trim()}`,
+            },
+          ],
+        },
+      ],
+    });
+    return { reply, mode: 'gemini' };
+  } catch {
+    return {
+      reply: answerCareAiOffline(question, snapshot, selectedLog),
+      mode: 'offline',
+    };
   }
 }

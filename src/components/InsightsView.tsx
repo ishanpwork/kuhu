@@ -6,19 +6,24 @@ import {
   ChevronUp,
   Clock,
   HeartPulse,
+  Info,
   Pencil,
   Printer,
+  Sparkles,
   Thermometer,
+  TrendingUp,
 } from 'lucide-react';
 import { formatShortDate } from '../lib/dates';
 import { computeTopSymptomsByPhase, extractCycles } from '../lib/predictions';
 import { buildCalendarIcs } from '../lib/storage';
 import { SymptomIcon } from './SymbolIcons';
-import type { CyclePrediction, DailyLog } from '../types/cycle';
+import type { CyclePrediction, DailyLog, UserGoal } from '../types/cycle';
 
 interface InsightsViewProps {
   logs: DailyLog[];
   prediction: CyclePrediction;
+  goal?: UserGoal;
+  pregnancyDueDate?: string;
   discreetCalendar?: boolean;
   rangeLabel?: string;
   onEditRange?: () => void;
@@ -27,18 +32,45 @@ interface InsightsViewProps {
 export const InsightsView: React.FC<InsightsViewProps> = ({
   logs,
   prediction,
+  goal = 'track_cycle',
+  pregnancyDueDate,
   discreetCalendar = false,
   rangeLabel,
   onEditRange,
 }) => {
-  const cycles = extractCycles(logs).slice(-6);
+  const allCycles = extractCycles(logs);
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [showPatterns, setShowPatterns] = useState(true);
-  const bbtPoints = logs
-    .filter((l) => typeof l.bbtCelsius === 'number')
-    .slice(-28);
+  const [showRangeInfo, setShowRangeInfo] = useState(false);
+
+  const bbtPoints = logs.filter((l) => typeof l.bbtCelsius === 'number').slice(-28);
   const topSymptoms = computeTopSymptomsByPhase(logs, prediction);
-  const visibleCycles = showAllChapters ? [...cycles].reverse() : [...cycles].reverse().slice(0, 3);
+  const reversedCycles = [...allCycles].reverse();
+  const visibleCycles = showAllChapters ? reversedCycles : reversedCycles.slice(0, 3);
+
+  // Wellbeing & pill metrics derived directly from user logs
+  const sleepLogs = logs.filter((l) => typeof l.sleepHours === 'number');
+  const waterLogs = logs.filter((l) => typeof l.waterGlasses === 'number');
+  const weightLogs = logs.filter((l) => typeof l.weightKg === 'number');
+  const recent30Logs = logs.slice(-30);
+  const pillDaysCount = recent30Logs.filter((l) => l.pillTaken).length;
+  const hotFlashCount = logs.filter(
+    (l) => l.symptoms.includes('Hot flashes') || l.symptoms.includes('Night sweats')
+  ).length;
+
+  const avgSleep =
+    sleepLogs.length > 0
+      ? (sleepLogs.reduce((s, l) => s + (l.sleepHours ?? 0), 0) / sleepLogs.length).toFixed(1)
+      : null;
+  const avgWater =
+    waterLogs.length > 0
+      ? Math.round(waterLogs.reduce((s, l) => s + (l.waterGlasses ?? 0), 0) / waterLogs.length)
+      : null;
+  const latestWeight =
+    weightLogs.length > 0 ? weightLogs[weightLogs.length - 1].weightKg : null;
+  const showWellbeingCard =
+    Boolean(avgSleep || avgWater || latestWeight !== null || pillDaysCount > 0) ||
+    goal === 'perimenopause';
 
   const handleDownloadIcs = () => {
     const ics = buildCalendarIcs(prediction, discreetCalendar);
@@ -51,6 +83,43 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  // ACOG normal reference evaluation
+  const cycleIsNormal =
+    prediction.averageCycleLength >= 21 &&
+    prediction.averageCycleLength <= 35 &&
+    !prediction.isIrregular;
+  const periodIsNormal =
+    prediction.averagePeriodLength >= 2 && prediction.averagePeriodLength <= 7;
+
+  const dataBasisText =
+    prediction.dataSource === 'user_history'
+      ? `Informed by ${prediction.completedCycleCount} completed cycle${
+          prediction.completedCycleCount === 1 ? '' : 's'
+        }`
+      : prediction.dataSource === 'user_partial'
+        ? '1 cycle started · typical lengths use your baseline until completed'
+        : 'From your initial setup · log Day 1 to personalize';
+
+  // Previous cycle delta vs average
+  const prevCycleDelta =
+    prediction.previousCycle && prediction.previousCycle.cycleLength !== null
+      ? prediction.previousCycle.cycleLength - prediction.averageCycleLength
+      : null;
+
+  // Trend chart data (last 8 cycles chronologically)
+  const trendCycles = allCycles.slice(-8);
+  const chartMaxCycle = Math.max(
+    40,
+    ...trendCycles.map((c) => c.cycleLength ?? prediction.currentCycleDay ?? prediction.averageCycleLength)
+  );
+  const chartMinCycle = 15;
+  const chartSpan = Math.max(20, chartMaxCycle - chartMinCycle);
+  const chartY = (val: number) => {
+    const clamped = Math.max(chartMinCycle, Math.min(chartMaxCycle, val));
+    return 104 - ((clamped - chartMinCycle) / chartSpan) * 84;
+  };
+
+  // BBT chart scaling
   const bbtMin = bbtPoints.length
     ? Math.min(...bbtPoints.map((p) => p.bbtCelsius as number)) - 0.1
     : 36.0;
@@ -67,134 +136,487 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     })
     .join(' ');
 
+  const trimester =
+    prediction.pregnancyWeek !== undefined
+      ? prediction.pregnancyWeek < 13
+        ? '1st trimester'
+        : prediction.pregnancyWeek < 28
+          ? '2nd trimester'
+          : '3rd trimester'
+      : null;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-      <section className="surface-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Activity size={18} aria-hidden="true" />
-            <h2 className="section-heading" style={{ margin: 0 }}>
-              Rhythm
-            </h2>
+      {goal === 'track_pregnancy' ? (
+        <section className="surface-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Sparkles size={18} aria-hidden="true" />
+              <h2 className="section-heading" style={{ margin: 0 }}>
+                Pregnancy overview
+              </h2>
+            </div>
+            {trimester && <span className="insights-pill normal">{trimester}</span>}
           </div>
-          {onEditRange && (
-            <button
-              type="button"
-              className="chip"
-              style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
-              onClick={onEditRange}
-            >
-              <Pencil size={12} aria-hidden="true" />
-              {rangeLabel ? `Range ${rangeLabel}` : 'Edit range'}
+
+          <div className="stats-grid">
+            <div className="stat-box">
+              <div className="stat-val">
+                {prediction.pregnancyWeek !== undefined ? `${prediction.pregnancyWeek}w` : '—'}
+              </div>
+              <div className="stat-lbl">Week</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-val">
+                {prediction.pregnancyDay !== undefined ? `+${prediction.pregnancyDay}d` : '—'}
+              </div>
+              <div className="stat-lbl">Day</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-val">
+                {pregnancyDueDate ? formatShortDate(pregnancyDueDate) : 'Not set'}
+              </div>
+              <div className="stat-lbl">Due date</div>
+            </div>
+          </div>
+
+          <p className="section-sub" style={{ marginTop: 10 }}>
+            {pregnancyDueDate
+              ? `Tracking from estimated conception/LMP · ${logs.length} check-in${logs.length === 1 ? '' : 's'} saved locally.`
+              : 'Add your estimated due date in Profile → Goal & rhythm to calculate weekly milestones.'}
+          </p>
+
+          <div className="hero-actions no-print" style={{ marginTop: 12 }}>
+            <button type="button" className="btn-secondary" onClick={() => window.print()}>
+              <Printer size={16} />
+              PDF Summary
             </button>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Card 1: Current & Previous Cycle Duration (informed by user data) */}
+          <section className="surface-card" aria-label="Current and previous cycle">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Clock size={18} aria-hidden="true" />
+                <h2 className="section-heading" style={{ margin: 0 }}>
+                  Current &amp; previous
+                </h2>
+              </div>
+              {prediction.currentPhase && (
+                <span
+                  className={`insights-pill ${
+                    prediction.isPeriodDelayed
+                      ? 'alert'
+                      : prediction.currentPhase === 'menstrual'
+                        ? 'menstrual'
+                        : 'normal'
+                  }`}
+                >
+                  {prediction.isPeriodDelayed
+                    ? `${prediction.daysLate}d late`
+                    : prediction.currentPhase === 'menstrual'
+                      ? 'Active period'
+                      : `Cycle Day ${prediction.currentCycleDay}`}
+                </span>
+              )}
+            </div>
+
+            <div className="stats-grid">
+              <div className="stat-box">
+                <div className="stat-val">
+                  {prediction.currentCycleDay !== null ? `${prediction.currentCycleDay}d` : '—'}
+                </div>
+                <div className="stat-lbl">Current cycle</div>
+                <div className="stat-sub">
+                  {prediction.currentCycleStart
+                    ? `Started ${formatShortDate(prediction.currentCycleStart)}`
+                    : 'Log Day 1'}
+                </div>
+              </div>
+
+              <div className="stat-box">
+                <div className="stat-val">
+                  {prediction.currentPeriodDuration !== null
+                    ? `${prediction.currentPeriodDuration}d`
+                    : '—'}
+                </div>
+                <div className="stat-lbl">Current period</div>
+                <div className="stat-sub">
+                  {prediction.currentPeriodDuration !== null
+                    ? prediction.currentPhase === 'menstrual' &&
+                      prediction.currentPeriodDuration < prediction.currentPeriodExpectedDuration
+                      ? `of ~${prediction.currentPeriodExpectedDuration}d`
+                      : 'This cycle'
+                    : 'Not logged'}
+                </div>
+              </div>
+
+              <div className="stat-box">
+                <div className="stat-val">
+                  {prediction.previousCycle?.cycleLength
+                    ? `${prediction.previousCycle.cycleLength}d`
+                    : '—'}
+                </div>
+                <div className="stat-lbl">Previous cycle</div>
+                <div className="stat-sub">
+                  {prediction.previousCycle
+                    ? `${prediction.previousCycle.periodLength}d period${
+                        prevCycleDelta !== null && prediction.completedCycleCount >= 2
+                          ? ` (${prevCycleDelta >= 0 ? '+' : ''}${prevCycleDelta}d)`
+                          : ''
+                      }`
+                    : 'Needs 2nd cycle'}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 2: Personal Averages & ACOG Benchmarking */}
+          <section className="surface-card" aria-label="Cycle averages and ranges">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Activity size={18} aria-hidden="true" />
+                <h2 className="section-heading" style={{ margin: 0 }}>
+                  Your averages
+                </h2>
+                <button
+                  type="button"
+                  className="icon-info-btn"
+                  aria-label="How averages and normal ranges are calculated"
+                  aria-expanded={showRangeInfo}
+                  onClick={() => setShowRangeInfo((v) => !v)}
+                >
+                  <Info size={14} />
+                </button>
+              </div>
+              {onEditRange && (
+                <button
+                  type="button"
+                  className="chip"
+                  style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
+                  onClick={onEditRange}
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                  {rangeLabel ? `Range ${rangeLabel}` : 'Edit range'}
+                </button>
+              )}
+            </div>
+
+            <p className="section-sub" style={{ marginBottom: 12 }}>
+              {dataBasisText}
+            </p>
+
+            {showRangeInfo && (
+              <div className="bridge-guide-box" style={{ marginBottom: 12 }}>
+                <p>
+                  <strong>Medical reference (ACOG):</strong> Typical adult cycles run{' '}
+                  <strong>21–35 days</strong> (Day 1 to the day before next period) and periods last{' '}
+                  <strong>2–7 days</strong>.
+                </p>
+                <p style={{ marginBottom: 0 }}>
+                  Kuhu weights your recent completed cycles more heavily and excludes unfinished Day 1
+                  bleeds so your averages stay steady as a new period begins.
+                </p>
+              </div>
+            )}
+
+            <div className="stats-grid">
+              <div className="stat-box">
+                <div className="stat-val">{prediction.averageCycleLength}d</div>
+                <div className="stat-lbl">Cycle length</div>
+                <div className={`stat-badge ${cycleIsNormal ? 'normal' : 'alert'}`}>
+                  {cycleIsNormal ? 'Normal' : 'Outside 21–35d'}
+                </div>
+              </div>
+              <div className="stat-box">
+                <div className="stat-val">{prediction.averagePeriodLength}d</div>
+                <div className="stat-lbl">Period length</div>
+                <div className={`stat-badge ${periodIsNormal ? 'normal' : 'alert'}`}>
+                  {periodIsNormal ? 'Normal' : 'Outside 2–7d'}
+                </div>
+              </div>
+              <div className="stat-box">
+                <div className="stat-val">±{prediction.cycleLengthStdDev}d</div>
+                <div className="stat-lbl">Variation</div>
+                <div className={`stat-badge ${prediction.isIrregular ? 'alert' : 'normal'}`}>
+                  {prediction.isIrregular ? 'Variable' : 'Steady'}
+                </div>
+              </div>
+            </div>
+
+            <div className="hero-actions no-print" style={{ marginTop: 14 }}>
+              <button type="button" className="btn-secondary" onClick={handleDownloadIcs}>
+                <CalendarPlus size={16} />
+                Apple Calendar
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => window.print()}>
+                <Printer size={16} />
+                PDF
+              </button>
+            </div>
+          </section>
+
+          {/* Card 3: Cycle & Period Length Trend Chart */}
+          {trendCycles.length > 0 && (
+            <section className="surface-card" aria-label="Cycle and period duration trends">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <TrendingUp size={18} aria-hidden="true" />
+                  <h3 className="section-heading" style={{ margin: 0 }}>
+                    Duration trends
+                  </h3>
+                </div>
+                <span className="section-sub">21–35d normal band</span>
+              </div>
+
+              <svg
+                viewBox="0 0 320 132"
+                width="100%"
+                height="132"
+                role="img"
+                aria-label="Cycle and period length trend chart"
+              >
+                {/* Normal 21-35d band */}
+                <rect
+                  x="18"
+                  y={chartY(35)}
+                  width="284"
+                  height={Math.max(4, chartY(21) - chartY(35))}
+                  rx="4"
+                  fill="var(--accent-fertile-soft)"
+                  opacity="0.7"
+                />
+                {/* Average cycle dashed line */}
+                <line
+                  x1="18"
+                  y1={chartY(prediction.averageCycleLength)}
+                  x2="302"
+                  y2={chartY(prediction.averageCycleLength)}
+                  stroke="var(--accent-menstrual)"
+                  strokeDasharray="4 3"
+                  strokeWidth="1.2"
+                  opacity="0.65"
+                />
+
+                {trendCycles.map((c, idx) => {
+                  const slotW = 284 / Math.max(1, trendCycles.length);
+                  const cx = 18 + idx * slotW + slotW / 2;
+                  const cycleVal =
+                    c.cycleLength ??
+                    Math.max(prediction.currentCycleDay ?? prediction.averageCycleLength, 16);
+                  const yCycle = chartY(cycleVal);
+                  const barBottom = 108;
+                  const periodBarH = Math.max(6, Math.min(26, c.periodLength * 3.5));
+                  const isOngoing = c.cycleLength === null;
+
+                  return (
+                    <g key={c.id}>
+                      {/* Period duration bar at bottom */}
+                      <rect
+                        x={cx - 7}
+                        y={barBottom - periodBarH}
+                        width="14"
+                        height={periodBarH}
+                        rx="4"
+                        fill="var(--accent-menstrual)"
+                        opacity={isOngoing ? 0.6 : 0.9}
+                      />
+                      {/* Cycle duration dot */}
+                      <circle
+                        cx={cx}
+                        cy={yCycle}
+                        r="4.5"
+                        fill={isOngoing ? '#FFFFFF' : 'var(--ink-primary)'}
+                        stroke="var(--ink-primary)"
+                        strokeWidth="2"
+                      />
+                      {/* Cycle value label */}
+                      <text
+                        x={cx}
+                        y={Math.max(12, yCycle - 8)}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight="600"
+                        fill="var(--ink-primary)"
+                      >
+                        {isOngoing ? `D${prediction.currentCycleDay ?? 1}` : `${cycleVal}d`}
+                      </text>
+                      {/* Short date label */}
+                      <text
+                        x={cx}
+                        y="124"
+                        textAnchor="middle"
+                        fontSize="9.5"
+                        fill="var(--ink-secondary)"
+                      >
+                        {isOngoing ? 'Now' : formatShortDate(c.startDate)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+
+              <div className="cal-legend" style={{ marginTop: 6, paddingTop: 8 }}>
+                <span className="legend-item">
+                  <span className="legend-swatch" style={{ background: 'var(--ink-primary)', borderRadius: '50%' }} />
+                  Cycle days
+                </span>
+                <span className="legend-item">
+                  <span className="legend-swatch" style={{ background: 'var(--accent-menstrual)' }} />
+                  Period days
+                </span>
+                <span className="legend-item">
+                  <span className="legend-swatch" style={{ background: 'var(--accent-fertile-soft)' }} />
+                  21–35d normal
+                </span>
+              </div>
+            </section>
           )}
-        </div>
 
-        <div className="stats-grid">
-          <div className="stat-box">
-            <div className="stat-val">{prediction.averageCycleLength}d</div>
-            <div className="stat-lbl">Cycle</div>
-          </div>
-          <div className="stat-box">
-            <div className="stat-val">{prediction.averagePeriodLength}d</div>
-            <div className="stat-lbl">Period</div>
-          </div>
-          <div className="stat-box">
-            <div className="stat-val">±{prediction.cycleLengthStdDev}d</div>
-            <div className="stat-lbl">Shift</div>
-          </div>
-        </div>
+          {/* Card 4: Full Cycle History (Chapters) */}
+          <section className="surface-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Clock size={18} aria-hidden="true" />
+                <h3 className="section-heading" style={{ margin: 0 }}>
+                  Chapters
+                </h3>
+              </div>
+              {allCycles.length > 3 && (
+                <button
+                  type="button"
+                  className="editorial-text-link"
+                  onClick={() => setShowAllChapters((v) => !v)}
+                >
+                  {showAllChapters ? 'Recent' : `All (${allCycles.length})`}
+                </button>
+              )}
+            </div>
 
-        <div className="hero-actions no-print" style={{ marginTop: 14 }}>
-          <button type="button" className="btn-secondary" onClick={handleDownloadIcs}>
-            <CalendarPlus size={16} />
-            Apple Calendar
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => window.print()}>
-            <Printer size={16} />
-            PDF
-          </button>
-        </div>
-      </section>
+            {allCycles.length === 0 ? (
+              <p className="section-sub">Log periods to see your cycle bars.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {visibleCycles.map((c) => {
+                  const isOngoing = c.cycleLength === null;
+                  const len =
+                    c.cycleLength ??
+                    Math.max(
+                      prediction.currentCycleDay ?? prediction.averageCycleLength,
+                      prediction.averageCycleLength
+                    );
+                  const displayedPeriodLen =
+                    isOngoing && prediction.currentPeriodDuration !== null
+                      ? prediction.currentPeriodDuration
+                      : c.periodLength;
+                  const periodPct = Math.min(100, (displayedPeriodLen / Math.max(len, 1)) * 100);
+                  const totalPct = Math.min(100, (len / Math.max(45, len)) * 100);
 
-      <section className="surface-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Clock size={18} aria-hidden="true" />
-            <h3 className="section-heading" style={{ margin: 0 }}>
-              Chapters
-            </h3>
-          </div>
-          {cycles.length > 3 && (
-            <button
-              type="button"
-              className="editorial-text-link"
-              onClick={() => setShowAllChapters((v) => !v)}
-            >
-              {showAllChapters ? 'Recent' : `All (${cycles.length})`}
-            </button>
-          )}
-        </div>
-
-        {cycles.length === 0 ? (
-          <p className="section-sub">Log periods to see your cycle bars.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {visibleCycles.map((c) => {
-              const len = c.cycleLength ?? prediction.averageCycleLength;
-              const periodPct = Math.min(100, (c.periodLength / Math.max(len, 28)) * 100);
-              const totalPct = Math.min(100, (len / 45) * 100);
-              return (
-                <div key={c.id}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: '0.82rem',
-                      marginBottom: 4,
-                    }}
-                  >
-                    <span>
-                      <strong>{formatShortDate(c.startDate)}</strong>
-                      {c.periodEndDate !== c.startDate ? ` – ${formatShortDate(c.periodEndDate)}` : ''}
-                    </span>
-                    <span style={{ color: 'var(--ink-secondary)' }}>
-                      {c.periodLength}d period, {c.cycleLength ? `${c.cycleLength}d cycle` : 'Ongoing'}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      height: 10,
-                      background: 'var(--bg-muted)',
-                      borderRadius: 999,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${totalPct}%`,
-                        height: '100%',
-                        background: '#D9CEE8',
-                        borderRadius: 999,
-                      }}
-                    >
+                  return (
+                    <div key={c.id}>
                       <div
                         style={{
-                          width: `${periodPct}%`,
-                          height: '100%',
-                          background: 'var(--accent-menstrual)',
-                          borderRadius: 999,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '0.82rem',
+                          marginBottom: 4,
                         }}
-                      />
+                      >
+                        <span>
+                          <strong>{formatShortDate(c.startDate)}</strong>
+                          {c.periodEndDate !== c.startDate
+                            ? ` – ${formatShortDate(c.periodEndDate)}`
+                            : ''}
+                        </span>
+                        <span style={{ color: 'var(--ink-secondary)' }}>
+                          {displayedPeriodLen}d period ·{' '}
+                          {c.cycleLength
+                            ? `${c.cycleLength}d cycle`
+                            : `Day ${prediction.currentCycleDay ?? 1} (Ongoing)`}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          height: 10,
+                          background: 'var(--bg-muted)',
+                          borderRadius: 999,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${totalPct}%`,
+                            height: '100%',
+                            background: '#D9CEE8',
+                            borderRadius: 999,
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${periodPct}%`,
+                              height: '100%',
+                              background: 'var(--accent-menstrual)',
+                              borderRadius: 999,
+                            }}
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
+      {/* Wellbeing, Pill Adherence & Perimenopause Metrics */}
+      {showWellbeingCard && (
+        <section className="surface-card" aria-label="Wellbeing and habits">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <Sparkles size={18} aria-hidden="true" />
+            <h3 className="section-heading" style={{ margin: 0 }}>
+              {goal === 'perimenopause' ? 'Vitals & transition' : 'Habits & vitals'}
+            </h3>
+          </div>
+          <div className="stats-grid">
+            {avgSleep !== null && (
+              <div className="stat-box">
+                <div className="stat-val">{avgSleep}h</div>
+                <div className="stat-lbl">Avg sleep</div>
+              </div>
+            )}
+            {avgWater !== null && (
+              <div className="stat-box">
+                <div className="stat-val">{avgWater}</div>
+                <div className="stat-lbl">Avg water</div>
+              </div>
+            )}
+            {pillDaysCount > 0 && (
+              <div className="stat-box">
+                <div className="stat-val">{pillDaysCount}d</div>
+                <div className="stat-lbl">Pill (30d)</div>
+              </div>
+            )}
+            {latestWeight !== null && (
+              <div className="stat-box">
+                <div className="stat-val">{latestWeight}</div>
+                <div className="stat-lbl">Weight (kg)</div>
+              </div>
+            )}
+            {goal === 'perimenopause' && (
+              <div className="stat-box">
+                <div className="stat-val">{hotFlashCount}×</div>
+                <div className="stat-lbl">Hot flashes</div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* BBT Curve */}
       <section className="surface-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <Thermometer size={18} aria-hidden="true" />
@@ -203,7 +625,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           </h3>
           {bbtPoints.length > 0 && (
             <span className="section-sub" style={{ marginLeft: 'auto' }}>
-              {bbtPoints.length} pts (°C)
+              {bbtPoints.length} pts ({(bbtMin + 0.1).toFixed(2)}–{(bbtMax - 0.1).toFixed(2)}°C)
             </span>
           )}
         </div>
@@ -235,6 +657,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         )}
       </section>
 
+      {/* Symptom Patterns */}
       <section className="accordion-card">
         <button
           type="button"

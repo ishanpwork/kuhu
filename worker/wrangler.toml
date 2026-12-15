@@ -2,3 +2,11 @@ name = "kuhu-ai-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 workers_dev = true
+
+[[durable_objects.bindings]]
+name = "CARE_CIRCLE_HUB"
+class_name = "CareCircleHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CareCircleHub"]

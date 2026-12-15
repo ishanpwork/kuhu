@@ -1,4 +1,5 @@
 import { addDays } from './dates';
+import { extractCycles } from './predictions';
 import { createEmptyLog, DEFAULT_SETTINGS } from './storage';
 import type {
   AppBackup,
@@ -11,8 +12,9 @@ import type {
 /**
  * Extracts and normalizes data from:
  * 1. Kuhu native JSON backup (AppBackup v1)
- * 2. Flo Health GDPR / account export JSON (NCycle + NPointEvent / operational_data schemas)
- * 3. Flo / period-tracker CSV exports (date, flow/period, symptoms, mood, bbt, weight, notes)
+ * 2. External cycle-tracker GDPR / account export JSON (cycles + point_events / operational_data schemas)
+ * 3. Period-tracker CSV exports (date, flow/period, symptoms, mood, bbt, weight, notes)
+ * 4. Apple Health export.xml
  */
 
 const SYMPTOM_MAP: Record<string, string> = {
@@ -63,7 +65,7 @@ function normalizeDateKey(raw: unknown): string | null {
   return `${y}-${m}-${d}`;
 }
 
-function mapFloFlow(raw: unknown): FlowIntensity {
+function mapImportedFlow(raw: unknown): FlowIntensity {
   if (typeof raw === 'number') {
     if (raw === 1) return 'spotting';
     if (raw === 2) return 'light';
@@ -84,7 +86,7 @@ function mapFloFlow(raw: unknown): FlowIntensity {
   return 'medium';
 }
 
-function mapFloDischarge(raw: string): DischargeType {
+function mapImportedDischarge(raw: string): DischargeType {
   const s = raw.toLowerCase();
   if (s.includes('egg')) return 'egg_white';
   if (s.includes('water')) return 'watery';
@@ -103,12 +105,12 @@ function getOrCreate(map: Map<string, DailyLog>, date: string): DailyLog {
   return fresh;
 }
 
-function ingestFloObject(
+function ingestCycleExportObject(
   root: Record<string, unknown>,
   logMap: Map<string, DailyLog>,
   settingsPatch: Partial<UserSettings>
 ) {
-  // Flo operational_data wrapper if present
+  // Wrapper if present (e.g. operational_data)
   const op =
     root.operational_data && typeof root.operational_data === 'object'
       ? (root.operational_data as Record<string, unknown>)
@@ -123,7 +125,7 @@ function ingestFloObject(
     if (periodLen >= 1 && periodLen <= 12) settingsPatch.defaultPeriodLength = Math.round(periodLen);
   }
 
-  // 1. Cycles array (Flo NCycle schema: period_start_local_date, period_end_local_date, period_intensity)
+  // 1. Cycles array (period_start_local_date, period_end_local_date, period_intensity)
   const cyclesRaw = (op.cycles ?? root.cycles) as Array<Record<string, unknown>> | undefined;
   if (Array.isArray(cyclesRaw)) {
     for (const c of cyclesRaw) {
@@ -145,7 +147,7 @@ function ingestFloObject(
         const rawVal = intensityMap
           ? intensityMap[String(dayOffset)] ?? intensityMap[String(dayOffset + 1)] ?? intensityMap[cursor]
           : undefined;
-        const mapped = rawVal !== undefined ? mapFloFlow(rawVal) : 'medium';
+        const mapped = rawVal !== undefined ? mapImportedFlow(rawVal) : 'medium';
         if (mapped !== 'none') entry.flow = mapped;
         cursor = addDays(cursor, 1);
         dayOffset += 1;
@@ -153,7 +155,7 @@ function ingestFloObject(
     }
   }
 
-  // 2. Point events (Flo NPointEvent schema: category, subcategory, date, properties)
+  // 2. Point events (category, subcategory, date, properties)
   const eventsRaw = (op.point_events ??
     op.events ??
     root.point_events ??
@@ -178,13 +180,13 @@ function ingestFloObject(
         const label = MOOD_MAP[sub];
         if (label && !entry.moods.includes(label)) entry.moods.push(label);
       } else if (cat.includes('menstru') || cat === 'period') {
-        const flow = mapFloFlow(sub || props.value);
+        const flow = mapImportedFlow(sub || props.value);
         if (flow !== 'none') entry.flow = flow;
       } else if (cat.includes('fluid') || cat.includes('mucus') || cat.includes('discharge')) {
         if (sub === 'spotting') {
           if (entry.flow === 'none') entry.flow = 'spotting';
         } else {
-          const d = mapFloDischarge(sub);
+          const d = mapImportedDischarge(sub);
           if (d !== 'none') entry.discharge = d;
         }
       } else if (cat.includes('bbt') || cat.includes('temperature')) {
@@ -216,7 +218,7 @@ function ingestFloObject(
     }
   }
 
-  // 3. Notes array (Flo NNote schema: date, text / note)
+  // 3. Notes array (date, text / note)
   const notesRaw = (op.notes ?? root.notes) as Array<Record<string, unknown>> | undefined;
   if (Array.isArray(notesRaw)) {
     for (const n of notesRaw) {
@@ -267,9 +269,9 @@ function parseCsvLines(csvText: string): Array<Record<string, string>> {
   });
 }
 
-export interface FloImportResult {
+export interface CycleImportResult {
   backup: AppBackup;
-  sourceKind: 'flow_backup' | 'flo_json' | 'csv' | 'apple_health_xml';
+  sourceKind: 'kuhu_backup' | 'cycle_json' | 'csv' | 'apple_health_xml';
   importedDays: number;
 }
 
@@ -330,7 +332,7 @@ function ingestAppleHealthXml(rawXml: string, logMap: Map<string, DailyLog>): vo
       }
     } else if (recType === 'HKCategoryTypeIdentifierCervicalMucusQuality') {
       const val = (attrs.value ?? '').toLowerCase();
-      const mapped = mapFloDischarge(val);
+      const mapped = mapImportedDischarge(val);
       if (mapped !== 'none') {
         const entry = getOrCreate(logMap, dateKey);
         entry.discharge = mapped;
@@ -339,10 +341,58 @@ function ingestAppleHealthXml(rawXml: string, logMap: Map<string, DailyLog>): vo
   }
 }
 
-export function parseFloOrBackupText(
+function deriveImportedCycleSettings(
+  logs: DailyLog[],
+  baseSettings: UserSettings,
+  patch: Partial<UserSettings> = {}
+): UserSettings {
+  const cycles = extractCycles(logs);
+  const cycleLengths = cycles
+    .map((c) => c.cycleLength)
+    .filter((len): len is number => len !== null && len >= 18 && len <= 60);
+  const periodLengths = cycles
+    .filter((c) => c.cycleLength !== null || c.periodLength >= 2)
+    .map((c) => c.periodLength)
+    .filter((len) => len >= 1 && len <= 12);
+
+  const avgCycle =
+    patch.defaultCycleLength ??
+    (cycleLengths.length > 0
+      ? Math.round(cycleLengths.reduce((a, b) => a + b, 0) / cycleLengths.length)
+      : baseSettings.defaultCycleLength);
+  const minCycle =
+    cycleLengths.length > 0
+      ? Math.min(...cycleLengths)
+      : Math.max(18, avgCycle - 2);
+  const maxCycle =
+    cycleLengths.length > 0
+      ? Math.max(...cycleLengths)
+      : Math.min(60, avgCycle + 2);
+  const avgPeriod =
+    patch.defaultPeriodLength ??
+    (periodLengths.length > 0
+      ? Math.round(periodLengths.reduce((a, b) => a + b, 0) / periodLengths.length)
+      : baseSettings.defaultPeriodLength);
+
+  return {
+    ...baseSettings,
+    ...patch,
+    defaultCycleLength: avgCycle,
+    cycleLengthMin: minCycle,
+    cycleLengthMax: maxCycle,
+    defaultPeriodLength: avgPeriod,
+    cycleLengthRangeConfigured:
+      baseSettings.cycleLengthRangeConfigured ||
+      cycleLengths.length > 0 ||
+      Boolean(patch.defaultCycleLength),
+    onboardingCompleted: true,
+  };
+}
+
+export function parseCycleExportText(
   rawText: string,
   currentSettings: UserSettings = DEFAULT_SETTINGS
-): FloImportResult {
+): CycleImportResult {
   const trimmed = rawText.trim();
 
   // Apple Health export.xml path
@@ -362,7 +412,7 @@ export function parseFloOrBackupText(
       backup: {
         version: 1,
         exportedAt: new Date().toISOString(),
-        settings: { ...currentSettings, onboardingCompleted: true },
+        settings: deriveImportedCycleSettings(logs, currentSettings),
         logs,
       },
     };
@@ -382,7 +432,7 @@ export function parseFloOrBackupText(
     ) {
       const b = parsed as AppBackup;
       return {
-        sourceKind: 'flow_backup',
+        sourceKind: 'kuhu_backup',
         importedDays: b.logs.length,
         backup: {
           version: 1,
@@ -393,13 +443,13 @@ export function parseFloOrBackupText(
       };
     }
 
-    // 2. Flo JSON export (object or array of objects)
+    // 2. External cycle JSON export (object or array of objects)
     const logMap = new Map<string, DailyLog>();
     const settingsPatch: Partial<UserSettings> = {};
     const items = Array.isArray(parsed) ? parsed : [parsed];
     for (const item of items) {
       if (item && typeof item === 'object') {
-        ingestFloObject(item as Record<string, unknown>, logMap, settingsPatch);
+        ingestCycleExportObject(item as Record<string, unknown>, logMap, settingsPatch);
       }
     }
 
@@ -408,12 +458,12 @@ export function parseFloOrBackupText(
       throw new Error('No cycle or symptom dates found in this JSON file.');
     }
     return {
-      sourceKind: 'flo_json',
+      sourceKind: 'cycle_json',
       importedDays: logs.length,
       backup: {
         version: 1,
         exportedAt: new Date().toISOString(),
-        settings: { ...currentSettings, ...settingsPatch, onboardingCompleted: true },
+        settings: deriveImportedCycleSettings(logs, currentSettings, settingsPatch),
         logs,
       },
     };
@@ -435,7 +485,7 @@ export function parseFloOrBackupText(
 
     const flowRaw = row.flow ?? row.period ?? row.menstruation ?? row.bleeding;
     if (flowRaw) {
-      const mapped = mapFloFlow(flowRaw);
+      const mapped = mapImportedFlow(flowRaw);
       if (mapped !== 'none') entry.flow = mapped;
     }
 
@@ -484,7 +534,7 @@ export function parseFloOrBackupText(
     backup: {
       version: 1,
       exportedAt: new Date().toISOString(),
-      settings: { ...currentSettings, onboardingCompleted: true },
+      settings: deriveImportedCycleSettings(logs, currentSettings),
       logs,
     },
   };

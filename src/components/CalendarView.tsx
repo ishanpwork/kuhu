@@ -62,7 +62,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
         <p className="section-sub" style={{ margin: 0 }}>
           {editPeriodMode
-            ? 'Tap any day to mark or unmark period bleeding'
+            ? 'Tap Day 1 to auto-mark ahead; tap any day to adjust or end early'
             : 'Tap any day to log symptoms, flow, or notes'}
         </p>
         <button
@@ -87,7 +87,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           if (!dateKey) {
             return <div key={`empty-${idx}`} className="cal-cell empty" />;
           }
-          const summary = buildDaySummary(dateKey, logMap, prediction);
+          const summary = buildDaySummary(dateKey, logMap, prediction, today);
           const dayNumber = Number(dateKey.split('-')[2]);
 
           const classes = ['cal-cell'];
@@ -96,6 +96,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           else if (summary.isSpotting) classes.push('spotting');
           else if (summary.isOvulation) classes.push('ovulation');
           else if (summary.isPredictedPeriod) classes.push('predicted');
+          else if (summary.isDelayedPeriod) classes.push('delayed');
           else if (summary.isFertile) classes.push('fertile');
 
           const hasExtraDetails =
@@ -111,17 +112,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               type="button"
               className={classes.join(' ')}
               onClick={() => (editPeriodMode ? onTogglePeriodDate(dateKey) : onSelectDate(dateKey))}
-              aria-label={`Log for ${dateKey}`}
+              aria-label={`Log for ${dateKey}${summary.isLoggedPeriod ? ' (period logged)' : summary.isPredictedPeriod ? ' (predicted period)' : ''}`}
             >
-              <span>{dayNumber}</span>
-              {hasExtraDetails && (
-                <span
-                  className="mini-dot"
-                  style={{
-                    background: summary.isLoggedPeriod ? '#FFFFFF' : 'var(--accent-luteal)',
-                  }}
-                />
-              )}
+              <span className="cal-day-num">{dayNumber}</span>
+              <span className="cal-dot-slot">
+                {hasExtraDetails && <span className="mini-dot" />}
+              </span>
             </button>
           );
         })}
@@ -129,7 +125,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       <div className="cal-legend">
         <span className="legend-item">
-          <span className="legend-swatch" style={{ background: 'var(--accent-menstrual)' }} />
+          <span
+            className="legend-swatch"
+            style={{ background: 'var(--accent-menstrual)', borderRadius: '50%' }}
+          />
           Period
         </span>
         <span className="legend-item">
@@ -137,19 +136,39 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             className="legend-swatch"
             style={{
               background: 'var(--accent-menstrual-soft)',
-              border: '1px dashed var(--accent-menstrual)',
+              border: '1.5px dashed var(--accent-menstrual)',
+              borderRadius: '50%',
             }}
           />
           Predicted
         </span>
         <span className="legend-item">
-          <span className="legend-swatch" style={{ background: 'var(--accent-fertile-soft)' }} />
+          <span
+            className="legend-swatch"
+            style={{ background: 'var(--accent-fertile-soft)', borderRadius: '50%' }}
+          />
           Fertile
         </span>
         <span className="legend-item">
-          <span className="legend-swatch" style={{ background: 'var(--accent-gold)' }} />
+          <span
+            className="legend-swatch"
+            style={{ background: 'var(--accent-gold)', borderRadius: '50%' }}
+          />
           Ovulation
         </span>
+        {prediction.isPeriodDelayed && (
+          <span className="legend-item">
+            <span
+              className="legend-swatch"
+              style={{
+                background: 'var(--bg-muted)',
+                border: '1.5px dashed var(--ink-muted)',
+                borderRadius: '50%',
+              }}
+            />
+            Delayed
+          </span>
+        )}
       </div>
     </section>
   );

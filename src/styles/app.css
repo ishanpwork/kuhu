@@ -696,9 +696,22 @@ textarea:focus-visible {
   color: #fff;
 }
 
+.week-day-btn.spotting .wk-num {
+  background: var(--accent-menstrual-soft);
+  border: 1.5px dotted var(--accent-menstrual);
+  color: var(--accent-menstrual);
+}
+
 .week-day-btn.predicted .wk-num {
+  background: var(--accent-menstrual-soft);
   border: 1.5px dashed var(--accent-menstrual);
   color: var(--accent-menstrual);
+}
+
+.week-day-btn.delayed .wk-num {
+  background: var(--bg-muted);
+  border: 1.5px dashed var(--ink-muted);
+  color: var(--ink-secondary);
 }
 
 .week-day-btn.fertile .wk-num {
@@ -761,7 +774,7 @@ textarea:focus-visible {
 
 .cal-cell {
   aspect-ratio: 1;
-  border-radius: 13px;
+  border-radius: 14px;
   border: 1px solid transparent;
   background: transparent;
   display: flex;
@@ -769,6 +782,7 @@ textarea:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  padding: 2px;
   cursor: pointer;
   position: relative;
   font-size: 0.88rem;
@@ -779,33 +793,60 @@ textarea:focus-visible {
   cursor: default;
 }
 
-.cal-cell.today {
-  border-color: var(--ink-primary);
+.cal-day-num {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.88rem;
+  font-weight: 500;
+  transition: transform 0.12s ease;
+}
+
+.cal-dot-slot {
+  height: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cal-cell.today .cal-day-num {
+  box-shadow: inset 0 0 0 1.5px var(--ink-primary);
   font-weight: 700;
 }
 
-.cal-cell.period {
+.cal-cell.period .cal-day-num {
   background: var(--accent-menstrual);
   color: #fff;
+  font-weight: 700;
 }
 
-.cal-cell.spotting {
+.cal-cell.spotting .cal-day-num {
   background: var(--accent-menstrual-soft);
+  border: 1.5px dotted var(--accent-menstrual);
   color: var(--accent-menstrual);
 }
 
-.cal-cell.predicted {
+.cal-cell.predicted .cal-day-num {
   background: var(--accent-menstrual-soft);
   border: 1.5px dashed var(--accent-menstrual);
   color: var(--accent-menstrual);
+  font-weight: 600;
 }
 
-.cal-cell.fertile {
+.cal-cell.delayed .cal-day-num {
+  background: var(--bg-muted);
+  border: 1.5px dashed var(--ink-muted);
+  color: var(--ink-secondary);
+}
+
+.cal-cell.fertile .cal-day-num {
   background: var(--accent-fertile-soft);
   color: var(--accent-fertile);
 }
 
-.cal-cell.ovulation {
+.cal-cell.ovulation .cal-day-num {
   background: var(--accent-gold);
   color: var(--ink-primary);
   font-weight: 700;
@@ -1067,6 +1108,66 @@ textarea:focus-visible {
 .stat-lbl {
   font-size: 0.78rem;
   color: var(--ink-secondary);
+}
+
+.stat-sub {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.stat-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.stat-badge.normal {
+  background: var(--accent-fertile-soft);
+  color: var(--accent-fertile);
+}
+
+.stat-badge.alert {
+  background: var(--accent-luteal-soft);
+  color: var(--accent-luteal);
+}
+
+.insights-pill {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.insights-pill.normal {
+  background: var(--accent-fertile-soft);
+  color: var(--accent-fertile);
+}
+
+.insights-pill.menstrual {
+  background: var(--accent-menstrual-soft);
+  color: var(--accent-menstrual);
+}
+
+.insights-pill.alert {
+  background: var(--accent-luteal-soft);
+  color: var(--accent-luteal);
+}
+
+.icon-info-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-paper);
+  color: var(--ink-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
 }
 
 /* PIN lock screen */

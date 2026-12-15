@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { computePrediction, detectBbtOvulation, extractCycles } from './predictions';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  buildDaySummary,
+  computePrediction,
+  detectBbtOvulation,
+  extractCycles,
+} from './predictions';
 import { createEmptyLog, DEFAULT_SETTINGS } from './storage';
+import { InsightsView } from '../components/InsightsView';
+import { CalendarView } from '../components/CalendarView';
 import type { DailyLog } from '../types/cycle';
 
 function periodDays(start: string, len: number): DailyLog[] {
@@ -84,5 +93,122 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     expect(pred.currentPhase).toBe('pregnancy');
     expect(pred.pregnancyWeek).toBeGreaterThan(10);
     expect(pred.pregnancyWeek).toBeLessThan(25);
+  });
+
+  it('auto-marks remaining period days ahead when Day 1 is logged without collapsing averagePeriodLength', () => {
+    const logs = [{ ...createEmptyLog('2026-12-01'), flow: 'medium' as const }];
+    const pred = computePrediction(logs, DEFAULT_SETTINGS, '2026-12-02');
+    const logMap = new Map(logs.map((l) => [l.date, l]));
+
+    expect(pred.averagePeriodLength).toBe(5);
+    expect(pred.currentPhase).toBe('menstrual');
+    expect(pred.currentPeriodDuration).toBe(2);
+    expect(pred.currentPeriodExpectedDuration).toBe(5);
+    expect(pred.predictedCurrentPeriod).toEqual({ start: '2026-12-01', end: '2026-12-05' });
+
+    const day1 = buildDaySummary('2026-12-01', logMap, pred, '2026-12-02');
+    expect(day1.isLoggedPeriod).toBe(true);
+    expect(day1.isPredictedPeriod).toBe(false);
+
+    for (const d of ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']) {
+      const s = buildDaySummary(d, logMap, pred, '2026-12-02');
+      expect(s.isLoggedPeriod).toBe(false);
+      expect(s.isPredictedPeriod).toBe(true);
+      expect(s.phase).toBe('menstrual');
+    }
+
+    const day6 = buildDaySummary('2026-12-06', logMap, pred, '2026-12-02');
+    expect(day6.isPredictedPeriod).toBe(false);
+    expect(day6.phase).toBe('follicular');
+  });
+
+  it('stops predicted period days ahead when period is ended early', () => {
+    const logs = [
+      { ...createEmptyLog('2026-12-01'), flow: 'medium' as const },
+      { ...createEmptyLog('2026-12-02'), flow: 'heavy' as const },
+      { ...createEmptyLog('2026-12-03'), flow: 'light' as const },
+    ];
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      periodEndedDates: { '2026-12-01': '2026-12-03' },
+    };
+    const pred = computePrediction(logs, settings, '2026-12-04');
+    const logMap = new Map(logs.map((l) => [l.date, l]));
+
+    expect(pred.currentPeriodDuration).toBe(3);
+    expect(pred.currentPeriodExpectedDuration).toBe(3);
+    expect(buildDaySummary('2026-12-04', logMap, pred, '2026-12-04').isPredictedPeriod).toBe(false);
+  });
+
+  it('detects delayed periods, computes historical cycle phases, and handles brief mid-period pauses', () => {
+    const logs = [
+      ...periodDays('2026-09-01', 2),
+      ...periodDays('2026-09-05', 2), // 2-day pause within same period -> should merge
+      ...periodDays('2026-09-29', 4), // 28-day cycle
+    ];
+    const cycles = extractCycles(logs);
+    expect(cycles).toHaveLength(2);
+    expect(cycles[0].cycleLength).toBe(28);
+
+    const pred = computePrediction(logs, DEFAULT_SETTINGS, '2026-10-30');
+    const logMap = new Map(logs.map((l) => [l.date, l]));
+
+    // 28d cycle from Sep 29 -> expected Oct 27 -> Oct 30 is 3d late
+    expect(pred.isPeriodDelayed).toBe(true);
+    expect(pred.daysLate).toBe(3);
+    expect(pred.daysUntilNextPeriod).toBe(-3);
+    expect(pred.previousCycle?.cycleLength).toBe(28);
+    expect(buildDaySummary('2026-10-29', logMap, pred, '2026-10-30').isDelayedPeriod).toBe(true);
+
+    // Historical cycle day & fertile window from first cycle
+    const histDay = buildDaySummary('2026-09-15', logMap, pred, '2026-10-30');
+    expect(histDay.cycleDay).toBe(15);
+    expect(histDay.isOvulation).toBe(true);
+  });
+
+  it('supports long cycles in perimenopause mode and hides fertile markers when configured', () => {
+    const logs = [
+      ...periodDays('2026-07-01', 4),
+      ...periodDays('2026-09-19', 4), // 80-day cycle
+    ];
+    const pred = computePrediction(
+      logs,
+      { ...DEFAULT_SETTINGS, goal: 'perimenopause', hideFertilePredictions: true },
+      '2026-10-05'
+    );
+    expect(pred.averageCycleLength).toBe(80);
+    expect(pred.ovulationDate).toBeNull();
+    expect(pred.fertileStart).toBeNull();
+  });
+
+  it('renders InsightsView with current period duration, cycle duration, and CalendarView circles', () => {
+    const logs = [
+      ...periodDays('2026-10-01', 5),
+      ...periodDays('2026-10-29', 4),
+      { ...createEmptyLog('2026-11-26'), flow: 'medium' as const, sleepHours: 7.5, pillTaken: true },
+    ];
+    const pred = computePrediction(logs, DEFAULT_SETTINGS, '2026-11-27');
+    const insightsHtml = renderToStaticMarkup(
+      React.createElement(InsightsView, {
+        logs,
+        prediction: pred,
+        goal: 'track_cycle',
+      })
+    );
+    expect(insightsHtml).toContain('Current cycle');
+    expect(insightsHtml).toContain('Current period');
+    expect(insightsHtml).toContain('Previous cycle');
+    expect(insightsHtml).toContain('Informed by 2 completed cycles');
+    expect(insightsHtml).toContain('Duration trends');
+
+    const calHtml = renderToStaticMarkup(
+      React.createElement(CalendarView, {
+        logMap: new Map(logs.map((l) => [l.date, l])),
+        prediction: pred,
+        onSelectDate: () => {},
+        onTogglePeriodDate: () => {},
+      })
+    );
+    expect(calHtml).toContain('cal-day-num');
   });
 });

@@ -12,6 +12,10 @@ interface CycleRingProps {
   cycleMin?: number;
   cycleMax?: number;
   isTodayLoggedPeriod: boolean;
+  isSelectedPredictedPeriod?: boolean;
+  isSelectedEndedHere?: boolean;
+  selectedCycleDayOffset?: number | null;
+  selectedDateLabel?: string;
   onTogglePeriodToday: () => void;
   onOpenLogToday: () => void;
   onEditRange?: () => void;
@@ -83,6 +87,10 @@ export const CycleRing: React.FC<CycleRingProps> = ({
   cycleMin,
   cycleMax,
   isTodayLoggedPeriod,
+  isSelectedPredictedPeriod = false,
+  isSelectedEndedHere = false,
+  selectedCycleDayOffset = null,
+  selectedDateLabel,
   onTogglePeriodToday,
   onOpenLogToday,
   onEditRange,
@@ -122,26 +130,33 @@ export const CycleRing: React.FC<CycleRingProps> = ({
 
     if (prediction.nextPeriodStart) {
       const exactDate = formatShortDate(prediction.nextPeriodStart);
-      cornerMain = exactDate;
-      if (prediction.daysUntilNextPeriod !== null && prediction.daysUntilNextPeriod < 0) {
+      if (prediction.isPeriodDelayed && prediction.daysLate > 0) {
         cornerKicker = 'Expected';
+        cornerMain = `${prediction.daysLate}d late`;
+        windowChipLabel = `Due ${exactDate}`;
       } else {
+        cornerMain = exactDate;
         cornerKicker = 'Next period';
-      }
 
-      if (
-        prediction.nextPeriodWindowMin &&
-        prediction.nextPeriodWindowMax &&
-        prediction.nextPeriodWindowMin !== prediction.nextPeriodWindowMax
-      ) {
-        windowChipLabel = formatDateRangeNoYear(
-          prediction.nextPeriodWindowMin,
-          prediction.nextPeriodWindowMax
-        );
-      } else {
-        windowChipLabel = exactDate;
+        if (
+          prediction.nextPeriodWindowMin &&
+          prediction.nextPeriodWindowMax &&
+          prediction.nextPeriodWindowMin !== prediction.nextPeriodWindowMax
+        ) {
+          windowChipLabel = formatDateRangeNoYear(
+            prediction.nextPeriodWindowMin,
+            prediction.nextPeriodWindowMax
+          );
+        } else {
+          windowChipLabel = exactDate;
+        }
       }
     }
+  } else if (goal === 'track_pregnancy') {
+    headline = hasPersonalName ? `Pregnancy,\n${rawName}.` : 'Track pregnancy.';
+    cornerMain = 'Set due date';
+    cornerKicker = 'Pregnancy';
+    windowChipLabel = 'Tap Check-in';
   }
 
   const phaseKey = prediction.currentPhase ?? 'follicular';
@@ -271,11 +286,19 @@ export const CycleRing: React.FC<CycleRingProps> = ({
       <div className="hero-actions editorial-hero-actions">
         <button type="button" className="btn-primary" onClick={onTogglePeriodToday}>
           <Droplets size={17} aria-hidden="true" />
-          {isTodayLoggedPeriod ? 'End period' : 'Period'}
+          {isTodayLoggedPeriod
+            ? selectedCycleDayOffset !== null && selectedCycleDayOffset >= 2 && !isSelectedEndedHere
+              ? 'End period'
+              : 'Unlog period'
+            : isSelectedPredictedPeriod
+              ? 'Log flow'
+              : selectedDateLabel
+                ? `Period · ${selectedDateLabel}`
+                : 'Period'}
         </button>
         <button type="button" className="btn-secondary" onClick={onOpenLogToday}>
           <SlidersHorizontal size={17} aria-hidden="true" />
-          Check-in
+          {selectedDateLabel ? `Log · ${selectedDateLabel}` : 'Check-in'}
         </button>
       </div>
     </section>

@@ -1,13 +1,23 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Lock, Minus, Plus, Smartphone, Sparkles, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, HeartHandshake, Lock, Minus, Plus, Smartphone, Sparkles, Upload } from 'lucide-react';
 import { addDays, formatDateRangeNoYear, formatShortDate, todayKey } from '../lib/dates';
 import { computePrediction } from '../lib/predictions';
-import { parseFloOrBackupText } from '../lib/floImport';
+import { parseCycleExportText } from '../lib/cycleImport';
+import { createCareCircleConfig } from '../lib/careCircle';
 import { createEmptyLog, hashPin } from '../lib/storage';
 import { CycleRangePicker } from './CycleRangePicker';
 import { MascotCompanion } from './MascotCompanion';
 import { APP_CONFIG } from '../config/appConfig';
-import type { AppBackup, CopyTone, DailyLog, ThemeId, UserGoal, UserSettings } from '../types/cycle';
+import {
+  CARE_ROLE_LABELS,
+  type AppBackup,
+  type CareRole,
+  type CopyTone,
+  type DailyLog,
+  type ThemeId,
+  type UserGoal,
+  type UserSettings,
+} from '../types/cycle';
 
 interface OnboardingFlowProps {
   initialSettings: UserSettings;
@@ -60,6 +70,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [periodLength, setPeriodLength] = useState(initialSettings.defaultPeriodLength);
   const [lastPeriodStart, setLastPeriodStart] = useState<string>('');
   const [pinDraft, setPinDraft] = useState('');
+  const [carerName, setCarerName] = useState(initialSettings.careCircle?.carerName ?? '');
+  const [careRole, setCareRole] = useState<CareRole>(initialSettings.careCircle?.role ?? 'partner');
   const [customNote, setCustomNote] = useState(
     initialSettings.customNote ?? APP_CONFIG.defaultPepNote
   );
@@ -104,6 +116,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       customNote: customNote.trim() || undefined,
       onboardingCompleted: true,
       namePromptCompleted: Boolean(displayName.trim()),
+      careCirclePromptCompleted: true,
     }),
     [
       initialSettings,
@@ -141,6 +154,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         finalSettings.pinHash = hash;
         finalSettings.pinSalt = salt;
       }
+      if (carerName.trim()) {
+        finalSettings.careCircle = await createCareCircleConfig(carerName, careRole);
+      }
       await onComplete(finalSettings, previewLogs);
     } finally {
       setSubmitting(false);
@@ -161,7 +177,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const result = parseFloOrBackupText(text, initialSettings);
+      const result = parseCycleExportText(text, initialSettings);
       await onImportBackup(result.backup);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not read that backup file.');
@@ -189,8 +205,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           <div style={{ width: 36 }} />
         )}
 
-        <div className="onboarding-dots" aria-label={`Step ${step + 1} of 5`}>
-          {[0, 1, 2, 3, 4].map((idx) => (
+        <div className="onboarding-dots" aria-label={`Step ${step + 1} of 6`}>
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
             <span
               key={idx}
               className={`onboarding-step-pill ${idx === step ? 'active' : idx < step ? 'done' : ''}`}
@@ -246,7 +262,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload size={16} />
-                Import Flo / Apple Health
+                Import Cycle Data / Apple Health
               </button>
               <input
                 ref={fileInputRef}
@@ -291,7 +307,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             {goal === 'track_pregnancy' && (
               <div className="onboarding-card-box">
                 <label className="onboarding-label" htmlFor="onboard-due-date">
-                  Estimated due date (optional)
+                  Estimated due date
                 </label>
                 <input
                   id="onboard-due-date"
@@ -299,6 +315,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   className="onboarding-input"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
+                />
+                <label className="onboarding-label" htmlFor="onboard-lmp-date" style={{ marginTop: 10 }}>
+                  Or first day of last period (calculates due date)
+                </label>
+                <input
+                  id="onboard-lmp-date"
+                  type="date"
+                  max={today}
+                  className="onboarding-input"
+                  value={dueDate ? addDays(dueDate, -280) : ''}
+                  onChange={(e) =>
+                    setDueDate(e.target.value ? addDays(e.target.value, 280) : '')
+                  }
                 />
               </div>
             )}
@@ -516,7 +545,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   setStep(4);
                 }}
               >
-                Preview my journal
+                Next
                 <ArrowRight size={17} />
               </button>
             </div>
@@ -524,6 +553,64 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         )}
 
         {step === 4 && (
+          <div className="onboarding-step">
+            <h1 className="onboarding-title">Optional: 1-person Care Circle</h1>
+            <p className="onboarding-copy">
+              Invite one trusted person (partner, mom, or friend) to help log flow, symptoms, and
+              comfort care—without ever seeing your private notes.
+            </p>
+
+            <div className="onboarding-card-box">
+              <label className="onboarding-label" htmlFor="onboard-carer-name">
+                Helper&apos;s name (1 slot)
+              </label>
+              <input
+                id="onboard-carer-name"
+                type="text"
+                placeholder="e.g. Aarav, Mom, Maya (or leave blank)"
+                className="onboarding-input"
+                value={carerName}
+                onChange={(e) => setCarerName(e.target.value)}
+              />
+
+              <span className="onboarding-label" style={{ marginTop: 12 }}>
+                Relationship
+              </span>
+              <div className="chip-group">
+                {(Object.keys(CARE_ROLE_LABELS) as CareRole[]).map((roleKey) => (
+                  <button
+                    key={roleKey}
+                    type="button"
+                    className={`onboarding-chip ${careRole === roleKey ? 'active' : ''}`}
+                    onClick={() => setCareRole(roleKey)}
+                  >
+                    {CARE_ROLE_LABELS[roleKey]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="onboarding-card-box">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <HeartHandshake size={16} color="#AEEBE8" />
+                <span className="choice-title">What they can &amp; cannot see</span>
+              </div>
+              <div className="choice-sub">
+                They get a private QR &amp; link to log flow, symptoms, and care, view tailored Care
+                Advice, and ask Care AI. Your private notes, intimacy, and test results stay hidden.
+              </div>
+            </div>
+
+            <div className="onboarding-footer-stack">
+              <button type="button" className="btn-primary" onClick={() => setStep(5)}>
+                {carerName.trim() ? 'Save helper & preview' : 'Skip & preview'}
+                <ArrowRight size={17} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 5 && (
           <div className="onboarding-step onboarding-welcome">
             <div className="celestial-emblem" aria-hidden="true">
               <MascotCompanion phase={previewPrediction.currentPhase} size={108} />
@@ -573,6 +660,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 It opens full-screen, works offline, and never expires.
               </div>
             </div>
+
+            {carerName.trim() && (
+              <div className="onboarding-card-box" style={{ textAlign: 'left' }}>
+                <div className="choice-title" style={{ marginBottom: 4 }}>
+                  Care Circle slot: {carerName.trim()} ({CARE_ROLE_LABELS[careRole]})
+                </div>
+                <div className="choice-sub">
+                  Your private Care QR code &amp; shareable link will be waiting in{' '}
+                  <strong>Profile → Care Circle</strong> right after you enter.
+                </div>
+              </div>
+            )}
 
             <div className="onboarding-footer-stack">
               <button

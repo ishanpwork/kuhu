@@ -138,7 +138,7 @@ export async function replaceAllData(backup: AppBackup): Promise<void> {
 }
 
 /**
- * Safely merges an imported Flo JSON / CSV / backup into existing logs without losing
+ * Safely merges an imported cycle JSON / CSV / backup into existing logs without losing
  * days logged in Kuhu while waiting for an export, and preserves PIN/API key settings.
  */
 export function mergeImportedBackup(
@@ -175,9 +175,17 @@ export function mergeImportedBackup(
       waterGlasses: existing.waterGlasses ?? imported.waterGlasses,
       sleepHours: existing.sleepHours ?? imported.sleepHours,
       pillTaken: existing.pillTaken ?? imported.pillTaken,
+      careActions: Array.from(
+        new Set([...(imported.careActions ?? []), ...(existing.careActions ?? [])])
+      ),
+      careUpdatedBy: existing.careUpdatedBy ?? imported.careUpdatedBy,
       notes: existing.notes.trim() || imported.notes,
     });
   }
+
+  const adoptIncomingCycleRange =
+    !currentSettings.cycleLengthRangeConfigured &&
+    Boolean(incoming.settings.cycleLengthRangeConfigured);
 
   return {
     version: 1,
@@ -186,6 +194,21 @@ export function mergeImportedBackup(
       ...DEFAULT_SETTINGS,
       ...incoming.settings,
       ...currentSettings,
+      defaultCycleLength: adoptIncomingCycleRange
+        ? incoming.settings.defaultCycleLength
+        : currentSettings.defaultCycleLength || incoming.settings.defaultCycleLength,
+      cycleLengthMin: adoptIncomingCycleRange
+        ? incoming.settings.cycleLengthMin
+        : currentSettings.cycleLengthMin ?? incoming.settings.cycleLengthMin,
+      cycleLengthMax: adoptIncomingCycleRange
+        ? incoming.settings.cycleLengthMax
+        : currentSettings.cycleLengthMax ?? incoming.settings.cycleLengthMax,
+      defaultPeriodLength: adoptIncomingCycleRange
+        ? incoming.settings.defaultPeriodLength
+        : currentSettings.defaultPeriodLength || incoming.settings.defaultPeriodLength,
+      cycleLengthRangeConfigured: Boolean(
+        currentSettings.cycleLengthRangeConfigured || incoming.settings.cycleLengthRangeConfigured
+      ),
       onboardingCompleted: true,
     },
     logs: Array.from(mergedMap.values()).sort((a, b) => a.date.localeCompare(b.date)),
@@ -221,6 +244,7 @@ export function isLogEmpty(log: DailyLog): boolean {
     log.waterGlasses === undefined &&
     log.sleepHours === undefined &&
     !log.pillTaken &&
+    !(log.careActions && log.careActions.length > 0) &&
     log.notes.trim() === ''
   );
 }
