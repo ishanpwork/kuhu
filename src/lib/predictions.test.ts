@@ -241,5 +241,12 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     // stdDev is 0 -> tightens to ±1d rather than persisting ±6d onboarding range
     expect(pred.nextPeriodWindowMin).toBe('2026-11-23');
     expect(pred.nextPeriodWindowMax).toBe('2026-11-25');
+
+    // Predicted period dates work across any future month swiped to (e.g. 6 cycles ahead)
+    const logMap = new Map(logs.map((l) => [l.date, l]));
+    const sixCyclesAheadStart = '2027-05-11'; // 2026-11-24 + 6*28 = 168d -> 2027-05-11
+    expect(buildDaySummary(sixCyclesAheadStart, logMap, pred, '2026-11-05').isPredictedPeriod).toBe(true);
+    expect(buildDaySummary('2027-05-14', logMap, pred, '2026-11-05').isPredictedPeriod).toBe(true);
+    expect(buildDaySummary('2027-05-15', logMap, pred, '2026-11-05').isPredictedPeriod).toBe(false);
   });
 });

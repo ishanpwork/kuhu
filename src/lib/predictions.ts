@@ -397,11 +397,35 @@ export function buildDaySummary(
   const isAutoRunningPeriod = !explicitLoggedPeriod && inPredictedCurrent && dateKey <= referenceDate;
   const isLoggedPeriod = explicitLoggedPeriod || isAutoRunningPeriod;
 
-  const inPredictedFuture = prediction.predictedFuturePeriods.some(
+  const inPredictedFutureList = prediction.predictedFuturePeriods.some(
     (p) => dateKey >= p.start && dateKey <= p.end
   );
 
-  const isPredictedPeriod = !isLoggedPeriod && (inPredictedCurrent || inPredictedFuture);
+  // Also project predicted periods dynamically when browsing months/years ahead in CalendarView
+  let inExtrapolatedFuturePeriod = false;
+  let futureCycleOvulDate: string | null = null;
+  if (prediction.nextPeriodStart && dateKey >= prediction.nextPeriodStart && prediction.averageCycleLength > 0) {
+    const daysSinceNext = diffDays(prediction.nextPeriodStart, dateKey);
+    const futureIdx = Math.floor(daysSinceNext / prediction.averageCycleLength);
+    const futureCycleStart = addDays(
+      prediction.nextPeriodStart,
+      futureIdx * prediction.averageCycleLength
+    );
+    const futureCycleEnd = addDays(futureCycleStart, prediction.averagePeriodLength - 1);
+    if (futureIdx >= 1 || !prediction.isPeriodDelayed) {
+      inExtrapolatedFuturePeriod =
+        dateKey >= futureCycleStart && dateKey <= futureCycleEnd && dateKey >= referenceDate;
+    }
+    if (prediction.ovulationDate !== null || prediction.fertileStart !== null) {
+      futureCycleOvulDate = addDays(
+        futureCycleStart,
+        Math.max(8, prediction.averageCycleLength - 14)
+      );
+    }
+  }
+
+  const isPredictedPeriod =
+    !isLoggedPeriod && (inPredictedCurrent || inPredictedFutureList || inExtrapolatedFuturePeriod);
 
   const isDelayedPeriod =
     !isLoggedPeriod &&
@@ -411,12 +435,19 @@ export function buildDaySummary(
     dateKey >= (prediction.nextPeriodStart as string) &&
     dateKey <= referenceDate;
 
-  // Check current cycle first, then historical cycles so past months show phases & cycle days too
+  // Check current cycle first, then extrapolated future cycles, then historical cycles
   let isOvulation = prediction.ovulationDate === dateKey;
   let isFertile =
     Boolean(prediction.fertileStart && prediction.fertileEnd) &&
     dateKey >= (prediction.fertileStart as string) &&
     dateKey <= (prediction.fertileEnd as string);
+
+  if (!isOvulation && !isFertile && futureCycleOvulDate) {
+    const fStart = addDays(futureCycleOvulDate, -5);
+    const fEnd = addDays(futureCycleOvulDate, 1);
+    isOvulation = dateKey === futureCycleOvulDate;
+    isFertile = dateKey >= fStart && dateKey <= fEnd;
+  }
 
   let cycleDay: number | null = null;
   let matchingHistoricalCycle: CycleSpan | undefined;
