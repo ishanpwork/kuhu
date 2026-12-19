@@ -10,7 +10,7 @@ import {
 } from '../types/cycle';
 import type { CareSanitizedLog, CareSnapshot } from './careCircle';
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-flash-lite-latest';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 /**
