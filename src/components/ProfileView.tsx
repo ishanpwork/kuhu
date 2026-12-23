@@ -26,7 +26,7 @@ import {
   pushCareSnapshotToRelay,
   revokeCareCircleOnRelay,
 } from '../lib/careCircle';
-import { parseCycleExportText } from '../lib/cycleImport';
+import { parseCycleExportFiles } from '../lib/cycleImport';
 import { getGeminiProxyUrl, isGeminiAvailable } from '../lib/geminiAi';
 import { createEmptyLog, exportSafeBackupToDevice, hashPin } from '../lib/storage';
 import { formatShortDate, todayKey } from '../lib/dates';
@@ -60,7 +60,7 @@ interface ProfileViewProps {
   onPreviewCarerUrl?: (url: string) => void;
 }
 
-type SectionKey = 'care' | 'style' | 'ai' | 'bridge' | 'data' | 'cycle' | 'pin';
+type SectionKey = 'care' | 'style' | 'ai' | 'bridge' | 'data' | 'cycle' | 'body' | 'pin';
 
 const THEME_OPTIONS: Array<{ id: ThemeId; label: string; swatches: [string, string, string] }> = [
   { id: 'rose_cream', label: 'Editorial Blush Luxe', swatches: ['#FDF8F8', '#7C2645', '#246858'] },
@@ -129,23 +129,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const fileList = Array.from(e.target.files ?? []);
+    if (fileList.length === 0) return;
     try {
-      const text = await file.text();
-      const result = parseCycleExportText(text, settings);
+      const payloads = await Promise.all(
+        fileList.map(async (f) => ({ name: f.name, text: await f.text() }))
+      );
+      const result = parseCycleExportFiles(payloads, settings);
       await onImportBackup(result.backup);
       const sourceLabel =
         result.sourceKind === 'cycle_json'
-          ? 'Cycle JSON export'
-          : result.sourceKind === 'csv'
-            ? 'CSV export'
-            : result.sourceKind === 'apple_health_xml'
-              ? 'Apple Health export.xml'
-              : 'Kuhu backup';
+          ? 'Flo / Cycle JSON export'
+          : result.sourceKind === 'flo_text'
+            ? 'Flo text summary'
+            : result.sourceKind === 'csv'
+              ? 'CSV export'
+              : result.sourceKind === 'apple_health_xml'
+                ? 'Apple Health export.xml'
+                : 'Kuhu backup';
       setStatusMsg(`Imported ${result.importedDays} days from ${sourceLabel}.`);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Could not read that file.');
+      setStatusMsg(err instanceof Error ? err.message : 'Could not read those files.');
     } finally {
       e.target.value = '';
     }
@@ -760,7 +764,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload size={16} />
-                  Import file
+                  Import files
                 </button>
                 <button type="button" className="btn-secondary" onClick={() => void handleExportJson()}>
                   <Download size={16} />
@@ -769,11 +773,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".json,.csv,.xml,application/json,text/csv,text/xml,application/xml"
+                  multiple
+                  accept=".json,.csv,.xml,.txt,application/json,text/csv,text/plain,text/xml,application/xml"
                   hidden
                   onChange={handleImportFile}
                 />
               </div>
+              <p className="section-sub" style={{ margin: 0 }}>
+                You can select all Flo export files at once (JSON, cycles, summary &amp; notes.txt), a CSV, Apple Health XML, or a Kuhu backup.
+              </p>
               <div className="hero-actions" style={{ marginTop: 0 }}>
                 <button type="button" className="btn-ghost" style={{ flex: 1 }} onClick={onLoadDemoData}>
                   <Sparkles size={15} />
@@ -924,7 +932,151 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         )}
       </section>
 
-      {/* Accordion 5: Secret PIN Lock */}
+      {/* Accordion 5: Body, Goals & Health Background */}
+      <section className="accordion-card">
+        <button
+          type="button"
+          className="accordion-trigger"
+          aria-expanded={openSection === 'body'}
+          onClick={() => toggleSection('body')}
+        >
+          <span className="accordion-title-wrap">
+            <Activity size={18} aria-hidden="true" />
+            <span>
+              <span className="accordion-title">Body, goals &amp; health background</span>
+              <span className="accordion-sub">
+                {[
+                  settings.heightCm ? `${settings.heightCm} cm` : null,
+                  settings.weightGoalKg ? `goal ${settings.weightGoalKg} kg` : null,
+                  settings.sleepGoalHours ? `${settings.sleepGoalHours}h sleep` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Height, weight goal, sleep goal & screening'}
+              </span>
+            </span>
+          </span>
+          {openSection === 'body' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {openSection === 'body' && (
+          <div className="accordion-body">
+            <div className="input-row" style={{ marginBottom: 12 }}>
+              <div>
+                <label className="field-label" htmlFor="birth-date-input">
+                  Birth date
+                </label>
+                <input
+                  id="birth-date-input"
+                  type="date"
+                  className="text-input"
+                  value={settings.birthDate ?? ''}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, birthDate: e.target.value || undefined })
+                  }
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="height-cm-input">
+                  Height (cm)
+                </label>
+                <input
+                  id="height-cm-input"
+                  type="number"
+                  step="0.5"
+                  min={90}
+                  max={230}
+                  placeholder="160"
+                  className="text-input"
+                  value={settings.heightCm ?? ''}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      heightCm: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="input-row" style={{ marginBottom: 12 }}>
+              <div>
+                <label className="field-label" htmlFor="weight-goal-input">
+                  Weight goal (kg)
+                </label>
+                <input
+                  id="weight-goal-input"
+                  type="number"
+                  step="0.5"
+                  min={25}
+                  max={250}
+                  placeholder="55"
+                  className="text-input"
+                  value={settings.weightGoalKg ?? ''}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      weightGoalKg: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="sleep-goal-input">
+                  Sleep goal (hrs)
+                </label>
+                <input
+                  id="sleep-goal-input"
+                  type="number"
+                  step="0.5"
+                  min={3}
+                  max={14}
+                  placeholder="7.5"
+                  className="text-input"
+                  value={settings.sleepGoalHours ?? ''}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      sleepGoalHours: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            {settings.healthProfile && (
+              <div className="bridge-guide-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <strong>Imported health check-in background</strong>
+                {settings.healthProfile.activeSigns.length > 0 && (
+                  <div className="chip-group">
+                    {settings.healthProfile.activeSigns.map((sign) => (
+                      <span key={sign} className="chip active">
+                        {sign}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {settings.healthProfile.conditions.length > 0 && (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
+                    {settings.healthProfile.conditions
+                      .map((c) => `${c.condition}: ${c.isConfirmed ? 'confirmed' : c.match.replace(/_/g, ' ')}`)
+                      .join(' · ')}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ alignSelf: 'flex-start', color: 'var(--accent-menstrual)' }}
+                  onClick={() => onUpdateSettings({ ...settings, healthProfile: undefined })}
+                >
+                  Clear health background
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Accordion 6: Secret PIN Lock */}
       <section className="accordion-card">
         <button
           type="button"

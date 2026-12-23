@@ -204,7 +204,7 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
               <textarea
                 rows={2}
                 className="textarea-input"
-                placeholder='Type naturally, e.g. "crampy, bloated, slept 7.5h, 6 glasses water, temp 36.7"'
+                placeholder='Type naturally, e.g. "drawing pain, bloated, stress, walking, slept 7.5h, 1.5 L water, temp 36.7"'
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -230,14 +230,24 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
                         {m}
                       </span>
                     ))}
+                    {(parsedPreview.triggers ?? []).map((t) => (
+                      <span key={t} className="chip active">
+                        {t}
+                      </span>
+                    ))}
+                    {(parsedPreview.activities ?? []).map((a) => (
+                      <span key={a} className="chip active fertile">
+                        {a}
+                      </span>
+                    ))}
                     {parsedPreview.bbtCelsius !== undefined && (
                       <span className="chip active fertile">{parsedPreview.bbtCelsius}°C</span>
                     )}
                     {parsedPreview.sleepHours !== undefined && (
                       <span className="chip active fertile">{parsedPreview.sleepHours}h sleep</span>
                     )}
-                    {parsedPreview.waterGlasses !== undefined && (
-                      <span className="chip active fertile">{parsedPreview.waterGlasses} water</span>
+                    {parsedPreview.waterLitres !== undefined && (
+                      <span className="chip active fertile">{parsedPreview.waterLitres} L water</span>
                     )}
                     {parsedPreview.ovulationTest !== 'none' && (
                       <span className="chip active fertile">LH: {parsedPreview.ovulationTest}</span>

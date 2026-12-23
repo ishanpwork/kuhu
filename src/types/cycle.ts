@@ -23,17 +23,33 @@ export type SexLogType = 'none' | 'protected' | 'unprotected' | 'high_drive' | '
 
 export type CyclePhase = 'menstrual' | 'follicular' | 'fertile' | 'ovulation' | 'luteal' | 'pregnancy';
 
+export interface HealthConditionMatch {
+  condition: string;
+  match: string;
+  isConfirmed: boolean;
+}
+
+export interface HealthProfileAssessment {
+  updatedAt?: string;
+  activeSigns: string[];
+  conditions: HealthConditionMatch[];
+}
+
 export interface DailyLog {
   date: string; // YYYY-MM-DD (local date key)
   flow: FlowIntensity;
   symptoms: string[];
   moods: string[];
+  triggers?: string[];
+  activities?: string[];
   discharge: DischargeType;
   ovulationTest: OvulationTestResult;
   pregnancyTest: PregnancyTestResult;
   sex: SexLogType;
   bbtCelsius?: number;
   weightKg?: number;
+  waterLitres?: number;
+  /** @deprecated Legacy backup field normalized into waterLitres on load/import */
   waterGlasses?: number;
   sleepHours?: number;
   pillTaken?: boolean;
@@ -100,9 +116,18 @@ export interface UserSettings {
   periodEndedDates?: Record<string, string>;
   /** Optional toggle (e.g. hormonal birth control) to hide fertile/ovulation markers */
   hideFertilePredictions?: boolean;
-  /** User-added custom symptom or mood labels */
+  /** User-added custom symptom, mood, trigger, or activity labels */
   customSymptoms?: string[];
   customMoods?: string[];
+  customTriggers?: string[];
+  customActivities?: string[];
+  /** Personal profile & body goal baselines */
+  birthDate?: string; // YYYY-MM-DD
+  heightCm?: number;
+  weightGoalKg?: number;
+  sleepGoalHours?: number;
+  /** Symptom-checker background imported from Flo or user profile */
+  healthProfile?: HealthProfileAssessment;
   /** Custom ordering & visibility of Today screen sections */
   todayLayout?: TodayLayoutConfig;
 }
@@ -162,14 +187,18 @@ export interface AppBackup {
 
 export const SYMPTOM_OPTIONS = [
   'Cramps',
-  'Bloating',
-  'Headache',
-  'Backache',
+  'Drawing pain',
+  'Abdominal pain',
   'Tender breasts',
+  'Bloating',
   'Fatigue',
   'Acne',
+  'Increased appetite',
   'Cravings',
+  'Headache',
+  'Backache',
   'Nausea',
+  'Feel good',
   'Hot flashes',
   'Night sweats',
   'Insomnia',
@@ -180,12 +209,36 @@ export const SYMPTOM_OPTIONS = [
 export const MOOD_OPTIONS = [
   'Calm',
   'Happy',
+  'Neutral',
   'Energetic',
-  'Anxious',
-  'Irritated',
-  'Sad',
+  'Swings',
   'Mood swings',
   'Low energy',
+  'Sad',
+  'Anxious',
+  'Panic',
+  'Irritated',
+  'Angry',
+  'Very self-critical',
+] as const;
+
+export const TRIGGER_OPTIONS = [
+  'Stress',
+  'Travel',
+  'Illness',
+  'Poor sleep',
+  'Alcohol',
+  'Medication',
+] as const;
+
+export const ACTIVITY_OPTIONS = [
+  'Walking',
+  'Yoga',
+  'Running',
+  'Strength',
+  'Cycling',
+  'Swimming',
+  'Rest',
 ] as const;
 
 export const GOAL_LABELS: Record<UserGoal, string> = {

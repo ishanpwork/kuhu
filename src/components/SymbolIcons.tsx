@@ -35,17 +35,24 @@ export const SymptomIcon: React.FC<{ symptom: string; size?: number }> = ({
 }) => {
   switch (symptom) {
     case 'Cramps':
+    case 'Drawing pain':
+    case 'Abdominal pain':
       return <Zap size={size} aria-hidden="true" />;
     case 'Bloating':
       return <Waves size={size} aria-hidden="true" />;
     case 'Headache':
+    case 'Brain fog':
       return <CloudRain size={size} aria-hidden="true" />;
     case 'Fatigue':
+    case 'Insomnia':
       return <BatteryLow size={size} aria-hidden="true" />;
     case 'Cravings':
+    case 'Increased appetite':
       return <Coffee size={size} aria-hidden="true" />;
     case 'Tender breasts':
       return <Heart size={size} aria-hidden="true" />;
+    case 'Feel good':
+      return <Sun size={size} aria-hidden="true" />;
     case 'Hot flashes':
       return <Flame size={size} aria-hidden="true" />;
     case 'Night sweats':

@@ -310,14 +310,22 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
 
   it('parses natural-language check-ins offline and strips PII from Gemini cycle context', () => {
     const parsed = parseNaturalCheckinOffline(
-      'Mild cramps, bloated, craving chocolate, temp 36.68C, slept 7.5 hours, drank 6 water, lh positive',
+      'Mild cramps, bloated, craving chocolate, stress, walking, temp 36.68C, slept 7.5 hours, drank 1.5 L water, lh positive',
       createEmptyLog('2026-12-09')
     );
     expect(parsed.symptoms).toEqual(expect.arrayContaining(['Cramps', 'Bloating', 'Cravings']));
+    expect(parsed.triggers).toEqual(expect.arrayContaining(['Stress']));
+    expect(parsed.activities).toEqual(expect.arrayContaining(['Walking']));
     expect(parsed.bbtCelsius).toBe(36.68);
     expect(parsed.sleepHours).toBe(7.5);
-    expect(parsed.waterGlasses).toBe(6);
+    expect(parsed.waterLitres).toBe(1.5);
     expect(parsed.ovulationTest).toBe('positive');
+
+    const glassParsed = parseNaturalCheckinOffline(
+      '6 glasses of water',
+      createEmptyLog('2026-12-10')
+    );
+    expect(glassParsed.waterLitres).toBe(1.5);
 
     const demoLogs = buildDemoLogs();
     const prediction = computePrediction(demoLogs, DEFAULT_SETTINGS);

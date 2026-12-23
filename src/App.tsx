@@ -1133,6 +1133,10 @@ export const App: React.FC = () => {
             goal={settings.goal}
             pregnancyDueDate={settings.pregnancyDueDate}
             discreetCalendar={settings.discreetCalendar}
+            heightCm={settings.heightCm}
+            weightGoalKg={settings.weightGoalKg}
+            sleepGoalHours={settings.sleepGoalHours}
+            healthProfile={settings.healthProfile}
             rangeLabel={settings.goal !== 'track_pregnancy' ? rangeChipLabel : undefined}
             onEditRange={settings.goal !== 'track_pregnancy' ? openRangeEditor : undefined}
           />
@@ -1211,11 +1215,14 @@ export const App: React.FC = () => {
           <DailyLogSheet
             dateKey={editingDate}
             initialLog={logMap.get(editingDate)}
+            allLogs={logs}
             isActivePeriodDay={editingSummary.isLoggedPeriod}
             cycleDay={editingSummary.cycleDay}
             phase={editingSummary.phase}
             customSymptoms={settings.customSymptoms}
             customMoods={settings.customMoods}
+            customTriggers={settings.customTriggers}
+            customActivities={settings.customActivities}
             onAddCustomSymptom={(label) => {
               const prev = settings.customSymptoms ?? [];
               if (!prev.includes(label)) {
@@ -1226,6 +1233,18 @@ export const App: React.FC = () => {
               const prev = settings.customMoods ?? [];
               if (!prev.includes(label)) {
                 void handleUpdateSettings({ ...settings, customMoods: [...prev, label] });
+              }
+            }}
+            onAddCustomTrigger={(label) => {
+              const prev = settings.customTriggers ?? [];
+              if (!prev.includes(label)) {
+                void handleUpdateSettings({ ...settings, customTriggers: [...prev, label] });
+              }
+            }}
+            onAddCustomActivity={(label) => {
+              const prev = settings.customActivities ?? [];
+              if (!prev.includes(label)) {
+                void handleUpdateSettings({ ...settings, customActivities: [...prev, label] });
               }
             }}
             onSave={handleSaveLog}

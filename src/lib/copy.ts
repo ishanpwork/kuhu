@@ -282,11 +282,11 @@ export function buildInsightTickerItems(
     });
   }
 
-  if (todayLog && todayLog.waterGlasses !== undefined && todayLog.waterGlasses < 4) {
+  if (todayLog && todayLog.waterLitres !== undefined && todayLog.waterLitres < 1.5) {
     items.push({
       id: 'water-nudge',
       tag: 'Hydrate',
-      text: `${todayLog.waterGlasses} glasses logged so far—a tall glass of water helps reduce bloating & fatigue.`,
+      text: `${todayLog.waterLitres} L logged so far—a little more water helps ease bloating & fatigue.`,
     });
   } else {
     items.push({

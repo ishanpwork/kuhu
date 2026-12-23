@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, HeartHandshake, Lock, Minus, Plus, Smartphone, Sparkles, Upload } from 'lucide-react';
 import { addDays, formatDateRangeNoYear, formatShortDate, todayKey } from '../lib/dates';
 import { computePrediction } from '../lib/predictions';
-import { parseCycleExportText } from '../lib/cycleImport';
+import { parseCycleExportFiles } from '../lib/cycleImport';
 import { createCareCircleConfig } from '../lib/careCircle';
 import { createEmptyLog, hashPin } from '../lib/storage';
 import { CycleRangePicker } from './CycleRangePicker';
@@ -173,14 +173,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const fileList = Array.from(e.target.files ?? []);
+    if (fileList.length === 0) return;
     try {
-      const text = await file.text();
-      const result = parseCycleExportText(text, initialSettings);
+      const payloads = await Promise.all(
+        fileList.map(async (f) => ({ name: f.name, text: await f.text() }))
+      );
+      const result = parseCycleExportFiles(payloads, initialSettings);
       await onImportBackup(result.backup);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not read that backup file.');
+      setErrorMsg(err instanceof Error ? err.message : 'Could not read those backup files.');
     } finally {
       e.target.value = '';
     }
@@ -267,7 +269,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".json,.csv,.xml,application/json,text/csv,text/xml,application/xml"
+                multiple
+                accept=".json,.csv,.xml,.txt,application/json,text/csv,text/plain,text/xml,application/xml"
                 hidden
                 onChange={handleRestoreFile}
               />

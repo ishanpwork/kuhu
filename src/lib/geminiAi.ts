@@ -1,6 +1,8 @@
 import {
+  ACTIVITY_OPTIONS,
   MOOD_OPTIONS,
   SYMPTOM_OPTIONS,
+  TRIGGER_OPTIONS,
   type CopyTone,
   type CyclePrediction,
   type DailyLog,
@@ -50,6 +52,8 @@ export function parseNaturalCheckinOffline(text: string, base: DailyLog): DailyL
 
   // Symptoms
   const symSynonyms: Array<[RegExp, (typeof SYMPTOM_OPTIONS)[number]]> = [
+    [/\bdrawing\s*pain\b/, 'Drawing pain'],
+    [/\babdominal\s*pain|belly\s*pain\b/, 'Abdominal pain'],
     [/\bcramp(s|y|ing)?\b/, 'Cramps'],
     [/\bbloat(ed|ing)?\b/, 'Bloating'],
     [/\bheadache|migraine\b/, 'Headache'],
@@ -57,8 +61,10 @@ export function parseNaturalCheckinOffline(text: string, base: DailyLog): DailyL
     [/\btender|sore\s*breast/, 'Tender breasts'],
     [/\b(fatigue|tired|exhausted|sleepy|drained)\b/, 'Fatigue'],
     [/\bacne|breakout|pimple\b/, 'Acne'],
+    [/\bincreased\s*appetite\b/, 'Increased appetite'],
     [/\b(crav(e|ing|ings)|chocolate|sweet|hungry)\b/, 'Cravings'],
     [/\bnause(a|ous)\b/, 'Nausea'],
+    [/\bfeel(ing)?\s*good\b/, 'Feel good'],
     [/\bhot\s*flash/, 'Hot flashes'],
     [/\bnight\s*sweat/, 'Night sweats'],
     [/\binsomnia|can'?t sleep|awake\b/, 'Insomnia'],
@@ -74,17 +80,55 @@ export function parseNaturalCheckinOffline(text: string, base: DailyLog): DailyL
   // Moods
   const moodSynonyms: Array<[RegExp, (typeof MOOD_OPTIONS)[number]]> = [
     [/\bcalm|chill|relaxed\b/, 'Calm'],
-    [/\bhappy|good|great|joy|bright\b/, 'Happy'],
+    [/\bhappy|great|joy|bright\b/, 'Happy'],
+    [/\bneutral\b/, 'Neutral'],
     [/\benergetic|high energy|pumped\b/, 'Energetic'],
-    [/\banxious|anxiet(y)|stressed|worried\b/, 'Anxious'],
+    [/\bpanic\b/, 'Panic'],
+    [/\banxious|anxiet(y)|worried\b/, 'Anxious'],
+    [/\banger|angry\b/, 'Angry'],
     [/\birritated|annoyed|grumpy|moody\b/, 'Irritated'],
     [/\bsad|down|cry(ing)?|blue\b/, 'Sad'],
     [/\bmood\s*swings?\b/, 'Mood swings'],
+    [/\bswings?\b/, 'Swings'],
     [/\blow\s*energy|sluggish\b/, 'Low energy'],
+    [/\bself[- ]?critical\b/, 'Very self-critical'],
   ];
   for (const [re, label] of moodSynonyms) {
     if (re.test(lower) && !next.moods.includes(label)) {
       next.moods.push(label);
+    }
+  }
+
+  // Triggers / Life events
+  const triggerSynonyms: Array<[RegExp, (typeof TRIGGER_OPTIONS)[number]]> = [
+    [/\bstress(ed)?\b/, 'Stress'],
+    [/\btravel(ing|led|ed)?|flight|trip\b/, 'Travel'],
+    [/\bsick|ill(ness)?|fever|cold\b/, 'Illness'],
+    [/\bpoor\s*sleep|bad\s*sleep\b/, 'Poor sleep'],
+    [/\balcohol|wine|drink(ing)?\b/, 'Alcohol'],
+    [/\bmedication|meds|ibuprofen\b/, 'Medication'],
+  ];
+  for (const [re, label] of triggerSynonyms) {
+    if (re.test(lower)) {
+      next.triggers = next.triggers ?? [];
+      if (!next.triggers.includes(label)) next.triggers.push(label);
+    }
+  }
+
+  // Activities
+  const activitySynonyms: Array<[RegExp, (typeof ACTIVITY_OPTIONS)[number]]> = [
+    [/\bwalk(ing|ed)?\b/, 'Walking'],
+    [/\byoga\b/, 'Yoga'],
+    [/\brun(ning)?|jog(ging)?\b/, 'Running'],
+    [/\bstrength|gym|weights\b/, 'Strength'],
+    [/\bcycl(e|ing)|bike\b/, 'Cycling'],
+    [/\bswim(ming)?\b/, 'Swimming'],
+    [/\brest(ing|ed)?\b/, 'Rest'],
+  ];
+  for (const [re, label] of activitySynonyms) {
+    if (re.test(lower)) {
+      next.activities = next.activities ?? [];
+      if (!next.activities.includes(label)) next.activities.push(label);
     }
   }
 
@@ -108,11 +152,17 @@ export function parseNaturalCheckinOffline(text: string, base: DailyLog): DailyL
     if (hrs >= 0 && hrs <= 24) next.sleepHours = hrs;
   }
 
-  // Water glasses
-  const waterMatch = lower.match(/(\d+)\s*(?:glasses?|cups?)\s*(?:of\s*)?water|drank\s*(\d+)\s*water/i);
-  if (waterMatch) {
-    const glasses = Number(waterMatch[1] ?? waterMatch[2]);
-    if (glasses >= 0 && glasses <= 30) next.waterGlasses = glasses;
+  // Water (litres preferred; converts legacy glasses/cups at 0.25 L)
+  const litreMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:l|litres?|liters?)\s*(?:of\s*)?(?:water)?/i);
+  const glassMatch = lower.match(/(\d+)\s*(?:glasses?|cups?)\s*(?:of\s*)?water|drank\s*(\d+(?:\.\d+)?)\s*water/i);
+  if (litreMatch) {
+    const litres = Number(litreMatch[1]);
+    if (litres >= 0 && litres <= 15) next.waterLitres = Number(litres.toFixed(2));
+  } else if (glassMatch) {
+    const raw = Number(glassMatch[1] ?? glassMatch[2]);
+    if (raw >= 0 && raw <= 30) {
+      next.waterLitres = glassMatch[1] ? Number((raw * 0.25).toFixed(2)) : Number(raw.toFixed(2));
+    }
   }
 
   // LH ovulation test
@@ -296,10 +346,12 @@ export async function parseCheckinWithGemini(
   "flow": "none" | "spotting" | "light" | "medium" | "heavy" | "clots",
   "symptoms": array from ${JSON.stringify(SYMPTOM_OPTIONS)},
   "moods": array from ${JSON.stringify(MOOD_OPTIONS)},
+  "triggers": array from ${JSON.stringify(TRIGGER_OPTIONS)},
+  "activities": array from ${JSON.stringify(ACTIVITY_OPTIONS)},
   "ovulationTest": "none" | "negative" | "positive",
   "bbtCelsius": number or null,
   "sleepHours": number or null,
-  "waterGlasses": number or null,
+  "waterLitres": number or null,
   "pillTaken": boolean or null
 }
 Note: "${text.trim()}"`;
@@ -313,9 +365,12 @@ Note: "${text.trim()}"`;
       flow: FlowIntensity;
       symptoms: string[];
       moods: string[];
+      triggers: string[];
+      activities: string[];
       ovulationTest: OvulationTestResult;
       bbtCelsius: number | null;
       sleepHours: number | null;
+      waterLitres: number | null;
       waterGlasses: number | null;
       pillTaken: boolean | null;
     }>;
@@ -326,12 +381,27 @@ Note: "${text.trim()}"`;
     const validMoods = Array.isArray(parsed.moods)
       ? parsed.moods.filter((m) => (MOOD_OPTIONS as readonly string[]).includes(m))
       : [];
+    const validTriggers = Array.isArray(parsed.triggers)
+      ? parsed.triggers.filter((t) => (TRIGGER_OPTIONS as readonly string[]).includes(t))
+      : [];
+    const validActivities = Array.isArray(parsed.activities)
+      ? parsed.activities.filter((a) => (ACTIVITY_OPTIONS as readonly string[]).includes(a))
+      : [];
+
+    const incomingWaterLitres =
+      typeof parsed.waterLitres === 'number' && parsed.waterLitres >= 0 && parsed.waterLitres <= 15
+        ? Number(parsed.waterLitres.toFixed(2))
+        : typeof parsed.waterGlasses === 'number' && parsed.waterGlasses >= 0 && parsed.waterGlasses <= 30
+          ? Number((parsed.waterGlasses * 0.25).toFixed(2))
+          : undefined;
 
     return {
       ...base,
       flow: parsed.flow && parsed.flow !== 'none' ? parsed.flow : base.flow,
       symptoms: Array.from(new Set([...base.symptoms, ...validSymptoms])),
       moods: Array.from(new Set([...base.moods, ...validMoods])),
+      triggers: Array.from(new Set([...(base.triggers ?? []), ...validTriggers])),
+      activities: Array.from(new Set([...(base.activities ?? []), ...validActivities])),
       ovulationTest:
         parsed.ovulationTest && parsed.ovulationTest !== 'none'
           ? parsed.ovulationTest
@@ -344,10 +414,7 @@ Note: "${text.trim()}"`;
         typeof parsed.sleepHours === 'number' && parsed.sleepHours >= 0 && parsed.sleepHours <= 24
           ? parsed.sleepHours
           : base.sleepHours,
-      waterGlasses:
-        typeof parsed.waterGlasses === 'number' && parsed.waterGlasses >= 0 && parsed.waterGlasses <= 30
-          ? parsed.waterGlasses
-          : base.waterGlasses,
+      waterLitres: incomingWaterLitres ?? base.waterLitres,
       pillTaken: typeof parsed.pillTaken === 'boolean' ? parsed.pillTaken : base.pillTaken,
       notes: base.notes.trim() || text.trim(),
       updatedAt: new Date().toISOString(),
