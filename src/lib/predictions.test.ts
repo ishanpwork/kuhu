@@ -10,6 +10,7 @@ import {
 import { createEmptyLog, DEFAULT_SETTINGS } from './storage';
 import { InsightsView } from '../components/InsightsView';
 import { CalendarView } from '../components/CalendarView';
+import { CycleRing } from '../components/CycleRing';
 import type { DailyLog } from '../types/cycle';
 
 function periodDays(start: string, len: number): DailyLog[] {
@@ -208,7 +209,7 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     expect(insightsHtml).toContain('Current period');
     expect(insightsHtml).toContain('Previous cycle');
     expect(insightsHtml).toContain('Informed by 2 completed cycles');
-    expect(insightsHtml).toContain('Duration trends');
+    expect(insightsHtml).not.toContain('Duration trends');
 
     const calHtml = renderToStaticMarkup(
       React.createElement(CalendarView, {
@@ -248,5 +249,73 @@ describe('Cycle & Ovulation Prediction Engine', () => {
     expect(buildDaySummary(sixCyclesAheadStart, logMap, pred, '2026-11-05').isPredictedPeriod).toBe(true);
     expect(buildDaySummary('2027-05-14', logMap, pred, '2026-11-05').isPredictedPeriod).toBe(true);
     expect(buildDaySummary('2027-05-15', logMap, pred, '2026-11-05').isPredictedPeriod).toBe(false);
+  });
+});
+
+describe('Shreeya’s cycle dashboard feedback', () => {
+  const flow = (date: string) => ({ ...createEmptyLog(date), flow: 'medium' as const });
+
+  it('counts from Day 1 across month and year boundaries, then resets only on a logged period start', () => {
+    const logs = [flow('2026-12-30'), flow('2026-12-31'), flow('2027-01-01')];
+    expect(computePrediction(logs, DEFAULT_SETTINGS, '2026-12-30').currentCycleDay).toBe(1);
+    expect(computePrediction(logs, DEFAULT_SETTINGS, '2026-12-31').currentCycleDay).toBe(2);
+    expect(computePrediction(logs, DEFAULT_SETTINGS, '2027-01-01').currentCycleDay).toBe(3);
+    expect(computePrediction(logs, DEFAULT_SETTINGS, '2027-02-02').currentCycleDay).toBe(35);
+    const newLogs = [...logs, flow('2027-02-02'), flow('2027-02-03')];
+    expect(computePrediction(newLogs, DEFAULT_SETTINGS, '2027-02-02').currentCycleDay).toBe(1);
+    expect(computePrediction(newLogs, DEFAULT_SETTINGS, '2027-02-03').currentCycleDay).toBe(2);
+  });
+
+  it('does not let future/imported logs or spot-only dates reset today', () => {
+    const logs = [
+      flow('2026-12-01'),
+      { ...createEmptyLog('2026-12-20'), flow: 'spotting' as const },
+      flow('2027-01-01'),
+    ];
+    const prediction = computePrediction(logs, DEFAULT_SETTINGS, '2026-12-24');
+    expect(prediction.currentCycleStart).toBe('2026-12-01');
+    expect(prediction.currentCycleDay).toBe(24);
+    expect(computePrediction([flow('2027-01-01')], DEFAULT_SETTINGS, '2026-12-24').currentCycleDay).toBeNull();
+  });
+
+  it('respects explicit end before a newly logged period, even with a short gap', () => {
+    const logs = [flow('2026-12-01'), flow('2026-12-02'), flow('2026-12-04')];
+    const settings = { ...DEFAULT_SETTINGS, periodEndedDates: {'2026-12-01': '2026-12-02'} };
+    const pred = computePrediction(logs, settings, '2026-12-04');
+    expect(pred.currentCycleStart).toBe('2026-12-04');
+    expect(pred.currentCycleDay).toBe(1);
+    const removed = computePrediction(logs.filter(l=>l.date !== '2026-12-04'), settings, '2026-12-04');
+    expect(removed.currentCycleStart).toBe('2026-12-01');
+    expect(removed.currentCycleDay).toBe(4);
+  });
+
+  it('uses biological phase names, while preserving separate estimated fertile-window flags', () => {
+    const logs = periodDays('2026-12-01', 5);
+    const logMap = new Map(logs.map(l=>[l.date,l]));
+    const early = computePrediction(logs, DEFAULT_SETTINGS, '2026-12-12');
+    expect(early.currentPhase).toBe('follicular');
+    expect(buildDaySummary('2026-12-12', logMap, early, '2026-12-12').isFertile).toBe(true);
+    expect(computePrediction(logs, DEFAULT_SETTINGS, '2026-12-15').currentPhase).toBe('ovulation');
+    expect(computePrediction(logs, DEFAULT_SETTINGS, '2026-12-16').currentPhase).toBe('luteal');
+    const late = computePrediction(logs, DEFAULT_SETTINGS, '2027-01-01');
+    expect(late.currentPhase).toBeNull();
+    expect(computePrediction(logs, {...DEFAULT_SETTINGS, hideFertilePredictions:true}, '2026-12-14').currentPhase).toBeNull();
+    expect(early.currentCycleDay).toBe(12);
+  });
+
+  it('renders cycle day, distinct actions and an estimate-based phase without decorative trend or a fertile badge', () => {
+    const logs = periodDays('2026-12-01', 5);
+    const prediction = computePrediction(logs, DEFAULT_SETTINGS, '2026-12-12');
+    const html = renderToStaticMarkup(React.createElement(CycleRing, {
+      prediction, goal: 'track_cycle', isTodayLoggedPeriod: false,
+      onTogglePeriodToday: () => {}, onOpenLogToday: () => {},
+    }));
+    expect(html).toContain('Day 12');
+    expect(html).toContain('Follicular phase');
+    expect(html).toContain('Log period');
+    expect(html).toContain('Symptoms');
+    expect(html).not.toContain('silk-wave');
+    expect(html).not.toContain('Check-in');
+    expect(html).not.toContain('>Fertile<');
   });
 });

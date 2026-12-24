@@ -1965,3 +1965,33 @@ textarea:focus-visible {
     background: #fff;
   }
 }
+
+/* Intentional cycle overview: the current cycle count leads, with clear estimates and two actions. */
+.cycle-overview{padding:20px 18px 16px;background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:var(--radius-lg);gap:16px}
+.cycle-overview-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,.76fr);align-items:start;gap:16px}
+.cycle-overview-label{display:flex;align-items:center;gap:6px;color:var(--ink-secondary);font-size:.78rem;font-weight:600;line-height:1.35}
+.cycle-day-block .editorial-display-title{font-size:clamp(2rem,9.8vw,3rem);margin:4px 0 3px;line-height:1.03}
+.cycle-overview-detail{font-size:.79rem;line-height:1.45;margin:0;color:var(--ink-secondary)}
+.cycle-next-period{border-left:1px solid var(--border-hairline);padding-left:15px;min-width:0}
+.cycle-next-period strong{display:block;margin:7px 0 2px;color:var(--ink-primary);font-family:var(--font-display);font-size:1.35rem;line-height:1.14;font-weight:600;overflow-wrap:anywhere}
+.cycle-phase-row{background:var(--bg-paper);border:1px solid var(--border-hairline);border-radius:var(--radius-md);padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.cycle-phase-copy{min-width:0}
+.cycle-phase-label{display:flex;align-items:center;gap:7px;font-size:.93rem;font-weight:700;color:var(--ink-primary);margin:0 0 5px}
+.cycle-phase-label.menstrual{color:var(--accent-menstrual)}
+.cycle-phase-label.luteal{color:var(--accent-luteal)}
+.cycle-phase-label.ovulation,.cycle-phase-label.follicular{color:var(--accent-fertile)}
+.cycle-phase-row .hero-symbol-chip{min-height:44px;flex-shrink:0;font-size:.75rem;padding:7px 8px;color:var(--ink-primary);background:var(--bg-surface)}
+.cycle-selected-date{margin:0;color:var(--ink-secondary);font-size:.82rem;font-weight:600}
+.cycle-overview .hero-actions{margin:0;gap:10px}
+.cycle-overview .hero-actions button{min-height:48px;font-size:.9rem}
+.cycle-overview button:disabled{opacity:.5;cursor:not-allowed}
+.cycle-context-note{color:var(--ink-muted);font-size:.80rem;line-height:1.45;margin:0}
+.editorial-checkin-block .chip{min-height:44px}
+@media(max-width:360px){
+  .cycle-overview{padding:16px 14px 14px}
+  .cycle-overview-top{gap:9px}
+  .cycle-next-period{padding-left:10px}
+  .cycle-phase-row{align-items:flex-start;flex-wrap:wrap}
+  .cycle-phase-row .hero-symbol-chip{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){.cycle-overview *, .editorial-checkin-block *{transition:none!important;animation:none!important}}

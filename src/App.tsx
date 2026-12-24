@@ -12,11 +12,9 @@ import { MascotCompanion } from './components/MascotCompanion';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { PinLockScreen } from './components/PinLockScreen';
 import { ProfileView } from './components/ProfileView';
-import { RunningInsightTip } from './components/RunningInsightTip';
 import { PhaseIcon, SymptomIcon } from './components/SymbolIcons';
 import { parseIncomingShortcutUrl } from './lib/appleHealthBridge';
 import {
-  buildInsightTickerItems,
   getBrandTitle,
   getDailyPepNote,
   getSaveToast,
@@ -47,7 +45,7 @@ import {
   type CarerSession,
   type CareSyncEvent,
 } from './lib/careCircle';
-import { getDailyGeminiTip, getGeminiProxyUrl, isGeminiAvailable } from './lib/geminiAi';
+import { getGeminiProxyUrl } from './lib/geminiAi';
 import { buildDaySummary, computePrediction, isPeriodFlow } from './lib/predictions';
 import {
   buildDemoLogs,
@@ -71,13 +69,13 @@ import { GOAL_LABELS, type AppBackup, type DailyLog, type TodaySectionId, type U
 type TabKey = 'today' | 'calendar' | 'insights' | 'profile';
 
 const QUICK_SYMPTOMS = ['Cramps', 'Bloating', 'Headache', 'Fatigue', 'Cravings', 'Tender breasts'];
-const DEFAULT_TODAY_ORDER: TodaySectionId[] = ['ticker', 'hero', 'strip', 'whisper', 'checkin'];
+const DEFAULT_TODAY_ORDER: TodaySectionId[] = ['hero', 'strip', 'checkin', 'whisper'];
 const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
-  ticker: 'Insight ticker',
+  ticker: 'Insight ticker (removed)',
   hero: 'Cycle overview',
   strip: '90-day strip',
   whisper: 'Daily whisper',
-  checkin: 'Quick symptom log',
+  checkin: 'Symptoms',
 };
 
 export const App: React.FC = () => {
@@ -87,7 +85,8 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
   const [isPersistent, setIsPersistent] = useState(false);
-  const [selectedWeekDay, setSelectedWeekDay] = useState(todayKey());
+  const [today, setToday] = useState(todayKey);
+  const [selectedWeekDay, setSelectedWeekDay] = useState(todayKey);
   const [editingDate, setEditingDate] = useState<string | null>(null);
   const [showAiModal, setShowAiModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -97,7 +96,6 @@ export const App: React.FC = () => {
   const [rangePromptMin, setRangePromptMin] = useState<number>(26);
   const [rangePromptMax, setRangePromptMax] = useState<number>(30);
   const [namePromptDraft, setNamePromptDraft] = useState('');
-  const [aiDailyTip, setAiDailyTip] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [carerSession, setCarerSession] = useState<CarerSession | null>(null);
   const [careCheckInDismissed, setCareCheckInDismissed] = useState(false);
@@ -192,7 +190,7 @@ export const App: React.FC = () => {
           workingLogs = [...workingLogs.filter((l) => l.date !== mergedLog.date), mergedLog].sort(
             (a, b) => a.date.localeCompare(b.date)
           );
-          showToast(`Auto-saved check-in from ${syncEvent.carerName}.`);
+          showToast(`Auto-saved update from ${syncEvent.carerName}.`);
         }
       }
 
@@ -258,23 +256,30 @@ export const App: React.FC = () => {
   }, []);
 
   const logMap = useMemo(() => new Map(logs.map((l) => [l.date, l])), [logs]);
-  const prediction = useMemo(() => computePrediction(logs, settings), [logs, settings]);
-  const today = todayKey();
+  // A PWA can remain open overnight. Update local calendar date without resetting the cycle.
+  useEffect(() => {
+    const refresh = () => setToday(todayKey());
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+  const previousToday = useRef(today);
+  useEffect(() => {
+    const oldToday = previousToday.current;
+    if (oldToday !== today) {
+      setSelectedWeekDay((day) => day === oldToday ? today : day);
+      previousToday.current = today;
+    }
+  }, [today]);
+  const prediction = useMemo(() => computePrediction(logs, settings, today), [logs, settings, today]);
   const scrollableDays = useMemo(() => getScrollableCalendarStrip(today, 45, 45), [today]);
   const todaySummary = buildDaySummary(today, logMap, prediction, today);
   const selectedDaySummary = buildDaySummary(selectedWeekDay, logMap, prediction, today);
-  const insightTickerItems = useMemo(
-    () =>
-      buildInsightTickerItems(
-        prediction,
-        logs,
-        todaySummary.log,
-        settings.copyTone,
-        aiDailyTip
-      ),
-    [prediction, logs, todaySummary.log, settings.copyTone, aiDailyTip]
-  );
-
   const scrollTodayIntoView = (smooth: boolean) => {
     const btn = todayDayBtnRef.current;
     if (!btn || typeof btn.scrollIntoView !== 'function') return;
@@ -294,25 +299,6 @@ export const App: React.FC = () => {
     });
     return () => window.cancelAnimationFrame(raf);
   }, [loading, showOnboarding, isLockedScreen, tab]);
-
-  useEffect(() => {
-    if (loading || showOnboarding || !isGeminiAvailable(settings.geminiApiKey)) return;
-    let active = true;
-    getDailyGeminiTip(settings.geminiApiKey, prediction, logs, settings, today).then((tip) => {
-      if (active && tip) setAiDailyTip(tip);
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    loading,
-    showOnboarding,
-    settings,
-    prediction.currentPhase,
-    prediction.currentCycleDay,
-    logs,
-    today,
-  ]);
 
   // Auto-save incoming Carer Helper updates cleanly without morning approval chores
   useEffect(() => {
@@ -435,15 +421,27 @@ export const App: React.FC = () => {
     }
   };
 
+  const openSymptoms = (dateKey: string) => {
+    if (dateKey > today) {
+      showToast('Future dates are estimates. Log symptoms on the day they occur.');
+      return;
+    }
+    setEditingDate(dateKey);
+  };
+
   const handleTogglePeriodForDate = async (dateKey: string) => {
+    if (dateKey > today) {
+      showToast('Log your period when it begins, not on a predicted date.');
+      return;
+    }
     const existing = logMap.get(dateKey) ?? createEmptyLog(dateKey);
     const summary = buildDaySummary(dateKey, logMap, prediction, today);
     const wasExplicitPeriod = isPeriodFlow(existing.flow);
     const wasPeriod = summary.isLoggedPeriod;
     const nextFlow = wasPeriod ? 'none' : 'medium';
 
-    // Update periodEndedDates overrides so unmarking inside an active period trims days ahead,
-    // and marking a new/later day lifts an earlier end-cap cleanly.
+    // An explicit end separates subsequent actual bleeding into a new logged span.
+    // Unmarking inside the current period trims its assumed remaining days.
     const endedMap = { ...(settings.periodEndedDates ?? {}) };
     let endedChanged = false;
     const activeStart = prediction.currentCycleStart;
@@ -459,11 +457,6 @@ export const App: React.FC = () => {
       } else if (wasPeriod && dateKey === activeStart && endedMap[activeStart]) {
         delete endedMap[activeStart];
         endedChanged = true;
-      } else if (!wasPeriod && endedMap[activeStart] && dateKey > endedMap[activeStart]) {
-        if (diffDays(activeStart, dateKey) <= 12) {
-          delete endedMap[activeStart];
-          endedChanged = true;
-        }
       }
     }
 
@@ -478,7 +471,7 @@ export const App: React.FC = () => {
       !wasPeriod &&
       (!prediction.predictedCurrentPeriod ||
         dateKey < prediction.predictedCurrentPeriod.start ||
-        dateKey > addDays(prediction.predictedCurrentPeriod.end, 2));
+        dateKey > prediction.predictedCurrentPeriod.end);
 
     if (wasExplicitPeriod || !wasPeriod) {
       await handleSaveLog(
@@ -500,6 +493,10 @@ export const App: React.FC = () => {
   };
 
   const handleHeroPeriodAction = async (dateKey: string) => {
+    if (dateKey > today) {
+      showToast('Log your period when it begins.');
+      return;
+    }
     const summary = buildDaySummary(dateKey, logMap, prediction, today);
     const activeStart = prediction.currentCycleStart;
     const dayOffset =
@@ -507,7 +504,7 @@ export const App: React.FC = () => {
     const isEndedHere = Boolean(activeStart && settings.periodEndedDates?.[activeStart] === dateKey);
 
     if (
-      (summary.isLoggedPeriod || summary.isPredictedPeriod) &&
+      summary.isLoggedPeriod &&
       activeStart &&
       dayOffset !== null &&
       dayOffset >= 2 &&
@@ -527,6 +524,7 @@ export const App: React.FC = () => {
   };
 
   const handleToggleQuickSymptom = async (symptom: string) => {
+    if (selectedWeekDay > today) return;
     const existing = logMap.get(selectedWeekDay) ?? createEmptyLog(selectedWeekDay);
     const has = existing.symptoms.includes(symptom);
     const nextSymptoms = has
@@ -762,13 +760,7 @@ export const App: React.FC = () => {
   const renderTodaySection = (sectionId: TodaySectionId) => {
     switch (sectionId) {
       case 'ticker':
-        return (
-          <RunningInsightTip
-            key="ticker"
-            items={insightTickerItems}
-            onOpenAi={() => setShowAiModal(true)}
-          />
-        );
+        return null; // Legacy saved layouts never bring back the removed ticker.
       case 'hero':
         return (
           <CycleRing
@@ -786,14 +778,16 @@ export const App: React.FC = () => {
             )}
             selectedCycleDayOffset={
               prediction.currentCycleStart && selectedWeekDay >= prediction.currentCycleStart
-                ? diffDays(prediction.currentCycleStart, selectedWeekDay) + 1
+                ? selectedDaySummary.cycleDay
                 : null
             }
+            isSelectedFuture={selectedWeekDay > today}
+            selectedCycleDay={selectedDaySummary.cycleDay}
             selectedDateLabel={
               selectedWeekDay !== today ? formatShortDate(selectedWeekDay) : undefined
             }
             onTogglePeriodToday={() => void handleHeroPeriodAction(selectedWeekDay)}
-            onOpenLogToday={() => setEditingDate(selectedWeekDay)}
+            onOpenLogToday={() => openSymptoms(selectedWeekDay)}
             onEditRange={openRangeEditor}
           />
         );
@@ -885,18 +879,19 @@ export const App: React.FC = () => {
         );
       case 'checkin':
         return (
-          <section key="checkin" className="editorial-checkin-block" aria-label="Quick symptom check-in">
+          <section key="checkin" className="editorial-checkin-block" aria-label="Symptoms">
             <div className="editorial-checkin-head">
               <div>
                 <h2 className="section-heading" style={{ fontSize: '1.04rem', margin: 0 }}>
-                  {selectedWeekDay === today ? 'Quick log' : formatShortDate(selectedWeekDay)}
-                  {selectedDaySummary.cycleDay ? ` · D${selectedDaySummary.cycleDay}` : ''}
+                  Symptoms
+                  {selectedWeekDay !== today ? ` · ${formatShortDate(selectedWeekDay)}` : ''}
                 </h2>
               </div>
               <button
                 type="button"
                 className="editorial-text-link"
-                onClick={() => setEditingDate(selectedWeekDay)}
+                onClick={() => openSymptoms(selectedWeekDay)}
+                disabled={selectedWeekDay > today}
               >
                 <Pencil size={13} aria-hidden="true" />
                 Edit log
@@ -911,6 +906,8 @@ export const App: React.FC = () => {
                     type="button"
                     className={`chip ${active ? 'active' : ''}`}
                     onClick={() => handleToggleQuickSymptom(symptom)}
+                    aria-pressed={active}
+                    disabled={selectedWeekDay > today}
                   >
                     <SymptomIcon symptom={symptom} size={14} />
                     {symptom}
@@ -1121,7 +1118,7 @@ export const App: React.FC = () => {
           <CalendarView
             logMap={logMap}
             prediction={prediction}
-            onSelectDate={(d) => setEditingDate(d)}
+            onSelectDate={openSymptoms}
             onTogglePeriodDate={handleTogglePeriodForDate}
           />
         )}
@@ -1187,7 +1184,7 @@ export const App: React.FC = () => {
           type="button"
           className="nav-fab-btn"
           aria-label="Log today's symptoms"
-          onClick={() => setEditingDate(selectedWeekDay)}
+          onClick={() => openSymptoms(selectedWeekDay)}
         >
           <Plus size={22} />
         </button>
@@ -1216,7 +1213,7 @@ export const App: React.FC = () => {
             dateKey={editingDate}
             initialLog={logMap.get(editingDate)}
             allLogs={logs}
-            isActivePeriodDay={editingSummary.isLoggedPeriod}
+            isActivePeriodDay={Boolean(editingSummary.log && isPeriodFlow(editingSummary.log.flow))}
             cycleDay={editingSummary.cycleDay}
             phase={editingSummary.phase}
             customSymptoms={settings.customSymptoms}

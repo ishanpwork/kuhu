@@ -11,10 +11,9 @@ import {
   Printer,
   Sparkles,
   Thermometer,
-  TrendingUp,
 } from 'lucide-react';
 import { formatShortDate } from '../lib/dates';
-import { computeTopSymptomsByPhase, extractCycles } from '../lib/predictions';
+import { computeTopSymptomsByPhase } from '../lib/predictions';
 import { buildCalendarIcs } from '../lib/storage';
 import { SymptomIcon } from './SymbolIcons';
 import type {
@@ -51,7 +50,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   rangeLabel,
   onEditRange,
 }) => {
-  const allCycles = extractCycles(logs);
+  const allCycles = prediction.cycleSpans;
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [showPatterns, setShowPatterns] = useState(true);
   const [showRangeInfo, setShowRangeInfo] = useState(false);
@@ -146,19 +145,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       ? prediction.previousCycle.cycleLength - prediction.averageCycleLength
       : null;
 
-  // Trend chart data (last 8 cycles chronologically)
-  const trendCycles = allCycles.slice(-8);
-  const chartMaxCycle = Math.max(
-    40,
-    ...trendCycles.map((c) => c.cycleLength ?? prediction.currentCycleDay ?? prediction.averageCycleLength)
-  );
-  const chartMinCycle = 15;
-  const chartSpan = Math.max(20, chartMaxCycle - chartMinCycle);
-  const chartY = (val: number) => {
-    const clamped = Math.max(chartMinCycle, Math.min(chartMaxCycle, val));
-    return 104 - ((clamped - chartMinCycle) / chartSpan) * 84;
-  };
-
   // BBT chart scaling
   const bbtMin = bbtPoints.length
     ? Math.min(...bbtPoints.map((p) => p.bbtCelsius as number)) - 0.1
@@ -166,16 +152,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const bbtMax = bbtPoints.length
     ? Math.max(...bbtPoints.map((p) => p.bbtCelsius as number)) + 0.1
     : 37.2;
-  const bbtSpan = Math.max(0.4, bbtMax - bbtMin);
-
-  const bbtPolyline = bbtPoints
-    .map((p, idx) => {
-      const x = bbtPoints.length === 1 ? 160 : 18 + (idx / (bbtPoints.length - 1)) * 284;
-      const y = 94 - (((p.bbtCelsius as number) - bbtMin) / bbtSpan) * 76;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-
   const trimester =
     prediction.pregnancyWeek !== undefined
       ? prediction.pregnancyWeek < 13
@@ -398,123 +374,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
             </div>
           </section>
 
-          {/* Card 3: Cycle & Period Length Trend Chart */}
-          {trendCycles.length > 0 && (
-            <section className="surface-card" aria-label="Cycle and period duration trends">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <TrendingUp size={18} aria-hidden="true" />
-                  <h3 className="section-heading" style={{ margin: 0 }}>
-                    Duration trends
-                  </h3>
-                </div>
-                <span className="section-sub">21–35d normal band</span>
-              </div>
-
-              <svg
-                viewBox="0 0 320 132"
-                width="100%"
-                height="132"
-                role="img"
-                aria-label="Cycle and period length trend chart"
-              >
-                {/* Normal 21-35d band */}
-                <rect
-                  x="18"
-                  y={chartY(35)}
-                  width="284"
-                  height={Math.max(4, chartY(21) - chartY(35))}
-                  rx="4"
-                  fill="var(--accent-fertile-soft)"
-                  opacity="0.7"
-                />
-                {/* Average cycle dashed line */}
-                <line
-                  x1="18"
-                  y1={chartY(prediction.averageCycleLength)}
-                  x2="302"
-                  y2={chartY(prediction.averageCycleLength)}
-                  stroke="var(--accent-menstrual)"
-                  strokeDasharray="4 3"
-                  strokeWidth="1.2"
-                  opacity="0.65"
-                />
-
-                {trendCycles.map((c, idx) => {
-                  const slotW = 284 / Math.max(1, trendCycles.length);
-                  const cx = 18 + idx * slotW + slotW / 2;
-                  const cycleVal =
-                    c.cycleLength ??
-                    Math.max(prediction.currentCycleDay ?? prediction.averageCycleLength, 16);
-                  const yCycle = chartY(cycleVal);
-                  const barBottom = 108;
-                  const periodBarH = Math.max(6, Math.min(26, c.periodLength * 3.5));
-                  const isOngoing = c.cycleLength === null;
-
-                  return (
-                    <g key={c.id}>
-                      {/* Period duration bar at bottom */}
-                      <rect
-                        x={cx - 7}
-                        y={barBottom - periodBarH}
-                        width="14"
-                        height={periodBarH}
-                        rx="4"
-                        fill="var(--accent-menstrual)"
-                        opacity={isOngoing ? 0.6 : 0.9}
-                      />
-                      {/* Cycle duration dot */}
-                      <circle
-                        cx={cx}
-                        cy={yCycle}
-                        r="4.5"
-                        fill={isOngoing ? '#FFFFFF' : 'var(--ink-primary)'}
-                        stroke="var(--ink-primary)"
-                        strokeWidth="2"
-                      />
-                      {/* Cycle value label */}
-                      <text
-                        x={cx}
-                        y={Math.max(12, yCycle - 8)}
-                        textAnchor="middle"
-                        fontSize="10"
-                        fontWeight="600"
-                        fill="var(--ink-primary)"
-                      >
-                        {isOngoing ? `D${prediction.currentCycleDay ?? 1}` : `${cycleVal}d`}
-                      </text>
-                      {/* Short date label */}
-                      <text
-                        x={cx}
-                        y="124"
-                        textAnchor="middle"
-                        fontSize="9.5"
-                        fill="var(--ink-secondary)"
-                      >
-                        {isOngoing ? 'Now' : formatShortDate(c.startDate)}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-
-              <div className="cal-legend" style={{ marginTop: 6, paddingTop: 8 }}>
-                <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: 'var(--ink-primary)', borderRadius: '50%' }} />
-                  Cycle days
-                </span>
-                <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: 'var(--accent-menstrual)' }} />
-                  Period days
-                </span>
-                <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: 'var(--accent-fertile-soft)' }} />
-                  21–35d normal
-                </span>
-              </div>
-            </section>
-          )}
-
           {/* Card 4: Full Cycle History (Chapters) */}
           <section className="surface-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -685,30 +544,21 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           )}
         </div>
         {bbtPoints.length === 0 && (
-          <p className="section-sub">Add morning temp or Watch sync to plot curve.</p>
+          <p className="section-sub">Add your morning temperature or sync from Apple Health to see recent readings.</p>
         )}
 
         {bbtPoints.length > 0 && (
-          <svg viewBox="0 0 320 110" width="100%" height="110" role="img" aria-label="BBT trend chart">
-            <line x1="16" y1="94" x2="304" y2="94" stroke="#E3DBEE" strokeWidth="1" />
-            <line x1="16" y1="54" x2="304" y2="54" stroke="#EDE7F5" strokeDasharray="3 3" strokeWidth="1" />
-            <line x1="16" y1="18" x2="304" y2="18" stroke="#EDE7F5" strokeDasharray="3 3" strokeWidth="1" />
-            {bbtPoints.length > 1 && (
-              <polyline
-                fill="none"
-                stroke="#D4A24C"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={bbtPolyline}
-              />
-            )}
-            {bbtPoints.map((p, idx) => {
-              const x = bbtPoints.length === 1 ? 160 : 18 + (idx / (bbtPoints.length - 1)) * 284;
-              const y = 94 - (((p.bbtCelsius as number) - bbtMin) / bbtSpan) * 76;
-              return <circle key={p.date} cx={x} cy={y} r="3.5" fill="#281E3D" />;
-            })}
-          </svg>
+          <div className="stats-grid">
+            <div className="stat-box">
+              <div className="stat-val">{bbtPoints[bbtPoints.length - 1].bbtCelsius?.toFixed(2)}°C</div>
+              <div className="stat-lbl">Latest reading</div>
+              <div className="stat-sub">{formatShortDate(bbtPoints[bbtPoints.length - 1].date)}</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-val">{bbtPoints.length}</div>
+              <div className="stat-lbl">Recent readings</div>
+            </div>
+          </div>
         )}
       </section>
 
@@ -727,7 +577,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               <span className="accordion-sub">
                 {topSymptoms.length > 0
                   ? `${topSymptoms[0].symptom} most frequent`
-                  : 'Log check-ins to reveal'}
+                  : 'Log symptoms to reveal'}
               </span>
             </span>
           </span>
@@ -794,7 +644,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         <section className="surface-card" aria-label="Health screening background">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <h3 className="section-heading" style={{ margin: 0 }}>
-              Health check-in summary
+              Symptom & health summary
             </h3>
             {healthProfile.updatedAt && (
               <span className="section-sub">{healthProfile.updatedAt.slice(0, 10)}</span>

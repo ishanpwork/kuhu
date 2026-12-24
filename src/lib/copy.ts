@@ -102,6 +102,10 @@ export function getDailyPepNote(
     };
   }
 
+  if (prediction.currentPhase === null) {
+    return { title: 'Listen to how you feel today', body: 'Cycle phase is uncertain. Log your period when it starts and any symptoms you notice.' };
+  }
+
   if (prediction.currentPhase === 'menstrual') {
     if ((prediction.currentCycleDay ?? 1) <= 2) {
       if (tone === 'sassy_funny') {
@@ -175,7 +179,7 @@ export function getSaveToast(log: DailyLog, name: string): string {
     return 'Peak LH saved—fertile window updated.';
   }
   if (log.symptoms.length >= 3) {
-    return `Saved ${log.symptoms.length} check-in items. Take it easy today.`;
+    return `Saved ${log.symptoms.length} symptoms. Take it easy today.`;
   }
   if (log.bbtCelsius !== undefined) {
     return `Logged ${log.bbtCelsius}°C. Gold star for morning BBT.`;

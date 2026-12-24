@@ -269,21 +269,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               borderRadius: '50%',
             }}
           />
-          Predicted
+          Estimated period
         </span>
         <span className="legend-item">
           <span
             className="legend-swatch"
             style={{ background: 'var(--accent-fertile-soft)', borderRadius: '50%' }}
           />
-          Fertile
+          Estimated fertile window
         </span>
         <span className="legend-item">
           <span
             className="legend-swatch"
             style={{ background: 'var(--accent-gold)', borderRadius: '50%' }}
           />
-          Ovulation
+          Estimated ovulation
         </span>
         {prediction.isPeriodDelayed && (
           <span className="legend-item">

@@ -18,11 +18,10 @@ export function isPeriodFlow(flow: FlowIntensity): boolean {
 /**
  * Group contiguous (or brief mid-period pause) period logs into CycleSpans sorted chronologically.
  */
-export function extractCycles(logs: DailyLog[]): CycleSpan[] {
-  const periodDates = logs
+export function extractCycles(logs: DailyLog[], periodEndedDates: Record<string, string> = {}): CycleSpan[] {
+  const periodDates = [...new Set(logs
     .filter((l) => isPeriodFlow(l.flow))
-    .map((l) => l.date)
-    .sort();
+    .map((l) => l.date))].sort();
 
   if (periodDates.length === 0) return [];
 
@@ -36,7 +35,8 @@ export function extractCycles(logs: DailyLog[]): CycleSpan[] {
     const gap = diffDays(currentEnd, d);
     // Allow at most a 1-day gap inside the same menstrual bleed; >= 2 dry days starts a new logged span
     // so logging a new period a few days later anchors predictions from the new logged date.
-    if (gap <= 2) {
+    const explicitEnd = periodEndedDates[currentStart];
+    if (gap <= 2 && (!explicitEnd || d <= explicitEnd)) {
       currentEnd = d;
       dayCount += 1;
     } else {
@@ -109,7 +109,10 @@ export function computePrediction(
   settings: UserSettings,
   referenceDate: string = todayKey()
 ): CyclePrediction {
-  const cycles = extractCycles(logs);
+  // Forecasts are never cycle anchors. Only logs on or before the local reference date
+  // can establish the current cycle; imported future entries cannot reset today's counter.
+  const observedLogs = logs.filter((l) => l.date <= referenceDate);
+  const cycles = extractCycles(observedLogs, settings.periodEndedDates);
   const maxCycleLen = settings.goal === 'perimenopause' ? 120 : 60;
 
   const validCycleLengths = cycles
@@ -267,8 +270,8 @@ export function computePrediction(
   let rawNextPeriodStart = addDays(currentCycleStart, averageCycleLength);
 
   // Check for BBT shift or positive LH test in current cycle
-  const bbtOvulation = detectBbtOvulation(logs, currentCycleStart);
-  const lhLog = logs
+  const bbtOvulation = detectBbtOvulation(observedLogs, currentCycleStart);
+  const lhLog = observedLogs
     .filter((l) => l.date >= currentCycleStart && l.ovulationTest === 'positive')
     .sort((a, b) => a.date.localeCompare(b.date))[0];
 
@@ -329,20 +332,18 @@ export function computePrediction(
     }
   }
 
-  let currentPhase: CyclePhase = 'follicular';
+  // Fertility is a window spanning more than one biological phase, not a phase.
+  // Keep the calendar's fertile-window flags separate. All non-bleeding phases are estimates.
+  let currentPhase: CyclePhase | null = null;
   const latestLoggedPeriodDay = isPeriodFlow(
-    logs.find((l) => l.date === referenceDate)?.flow ?? 'none'
+    observedLogs.find((l) => l.date === referenceDate)?.flow ?? 'none'
   );
   if (latestLoggedPeriodDay || isInsideExpectedPeriod) {
     currentPhase = 'menstrual';
-  } else if (ovulationDate && referenceDate === ovulationDate) {
-    currentPhase = 'ovulation';
-  } else if (fertileStart && fertileEnd && referenceDate >= fertileStart && referenceDate <= fertileEnd) {
-    currentPhase = 'fertile';
-  } else if (fertileEnd && referenceDate > fertileEnd) {
-    currentPhase = 'luteal';
-  } else if (!fertileEnd && currentCycleDay > currentPeriodExpectedDuration + 7) {
-    currentPhase = 'luteal';
+  } else if (!settings.hideFertilePredictions && ovulationDate && referenceDate < rawNextPeriodStart) {
+    currentPhase = referenceDate === ovulationDate
+      ? 'ovulation'
+      : referenceDate < ovulationDate ? 'follicular' : 'luteal';
   }
 
   return {
@@ -474,21 +475,19 @@ export function buildDaySummary(
   let phase: CyclePhase | null = null;
   if (prediction.currentPhase === 'pregnancy') {
     phase = 'pregnancy';
+  } else if (dateKey === referenceDate) {
+    phase = prediction.currentPhase;
   } else if (isLoggedPeriod || isPredictedPeriod) {
     phase = 'menstrual';
   } else if (isOvulation) {
     phase = 'ovulation';
-  } else if (isFertile) {
-    phase = 'fertile';
   } else if (prediction.currentCycleStart && dateKey >= prediction.currentCycleStart) {
-    if (prediction.ovulationDate && dateKey > prediction.ovulationDate) {
-      phase = 'luteal';
-    } else if (!prediction.ovulationDate && cycleDay !== null && cycleDay > prediction.averagePeriodLength + 7) {
-      phase = 'luteal';
-    } else {
-      phase = 'follicular';
+    const phaseOvulation = futureCycleOvulDate || prediction.ovulationDate;
+    // Don't imply a phase once the next period was expected without a new logged start.
+    if (phaseOvulation && (dateKey > referenceDate || !prediction.nextPeriodStart || dateKey < prediction.nextPeriodStart)) {
+      phase = dateKey > phaseOvulation ? 'luteal' : 'follicular';
     }
-  } else if (matchingHistoricalCycle) {
+  } else if (matchingHistoricalCycle && prediction.ovulationDate !== null) {
     const spanLen = matchingHistoricalCycle.cycleLength ?? prediction.averageCycleLength;
     const ovulDay = Math.max(8, spanLen - 14);
     phase = cycleDay !== null && cycleDay > ovulDay + 1 ? 'luteal' : 'follicular';
@@ -514,11 +513,11 @@ export function computeTopSymptomsByPhase(
   prediction: CyclePrediction
 ): Array<{ symptom: string; count: number; topPhase: string }> {
   const counts = new Map<string, { total: number; phases: Record<string, number> }>();
-  const cycles = extractCycles(logs);
+  const cycles = prediction.cycleSpans;
 
   for (const log of logs) {
     if (log.symptoms.length === 0) continue;
-    let phaseLabel = 'Follicular';
+    let phaseLabel = 'Unknown';
     if (isPeriodFlow(log.flow)) {
       phaseLabel = 'Menstrual';
     } else {
@@ -528,8 +527,9 @@ export function computeTopSymptomsByPhase(
         const day = diffDays(cycle.startDate, log.date) + 1;
         const estLen = cycle.cycleLength ?? prediction.averageCycleLength;
         const ovulDay = Math.max(8, estLen - 14);
-        if (day >= ovulDay - 5 && day <= ovulDay + 1) phaseLabel = 'Fertile';
-        else if (day > ovulDay + 1) phaseLabel = 'Luteal';
+        if (day === ovulDay + 1) phaseLabel = 'Ovulation (estimated)';
+        else if (day > ovulDay + 1) phaseLabel = 'Luteal (estimated)';
+        else phaseLabel = 'Follicular (estimated)';
       }
     }
 

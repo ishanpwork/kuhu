@@ -77,11 +77,11 @@ const PRIMARY_TRIGGER_COUNT = 4;
 const PRIMARY_ACTIVITY_COUNT = 4;
 
 const PHASE_LABELS: Record<CyclePhase, string> = {
-  menstrual: 'Period phase',
-  follicular: 'Follicular phase',
-  fertile: 'Fertile window',
-  ovulation: 'Ovulation day',
-  luteal: 'Luteal phase',
+  menstrual: 'Menstrual phase',
+  follicular: 'Follicular phase (estimated)',
+  fertile: 'Follicular phase (estimated)',
+  ovulation: 'Ovulation phase (estimated)',
+  luteal: 'Luteal phase (estimated)',
   pregnancy: 'Pregnancy',
 };
 
@@ -351,12 +351,12 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
   };
 
   return (
-    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={`Check-in for ${dateKey}`}>
+    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={`Symptoms for ${dateKey}`}>
       <div className="sheet-panel">
         <div className="sheet-header">
           <div>
             <h2 className="section-heading" style={{ margin: 0 }}>
-              Check-in · {formatShortDate(dateKey)}
+              Symptoms · {formatShortDate(dateKey)}
             </h2>
             <p className="section-sub">
               {cycleDay ? `Cycle Day ${cycleDay}` : dateKey}
@@ -775,7 +775,7 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
               </button>
             )}
             <button type="button" className="btn-primary" onClick={handleSave}>
-              Save check-in
+              Save symptoms
             </button>
           </div>
         </div>
