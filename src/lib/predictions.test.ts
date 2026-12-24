@@ -215,6 +215,10 @@ describe('Cycle & Ovulation Prediction Engine', () => {
       React.createElement(CalendarView, {
         logMap: new Map(logs.map((l) => [l.date, l])),
         prediction: pred,
+        selectedDate: "2026-03-15",
+        onSelectToday: () => {},
+        onOpenSymptoms: () => {},
+        onOpenVitals: () => {},
         onSelectDate: () => {},
         onTogglePeriodDate: () => {},
       })

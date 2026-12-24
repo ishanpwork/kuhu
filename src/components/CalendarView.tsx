@@ -1,12 +1,16 @@
 import React, { useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Edit3 } from 'lucide-react';
-import { formatMonthYear, getMonthMatrix, todayKey } from '../lib/dates';
+import { formatMonthYear, formatShortDate, getMonthMatrix, todayKey } from '../lib/dates';
 import { buildDaySummary } from '../lib/predictions';
 import type { CyclePrediction, DailyLog } from '../types/cycle';
 
 interface CalendarViewProps {
   logMap: Map<string, DailyLog>;
   prediction: CyclePrediction;
+  selectedDate: string;
+  onSelectToday: () => void;
+  onOpenSymptoms: (dateKey: string) => void;
+  onOpenVitals: (dateKey: string) => void;
   onSelectDate: (dateKey: string) => void;
   onTogglePeriodDate: (dateKey: string) => void;
 }
@@ -30,6 +34,10 @@ const SHORT_MONTHS = [
 export const CalendarView: React.FC<CalendarViewProps> = ({
   logMap,
   prediction,
+  selectedDate,
+  onSelectToday,
+  onOpenSymptoms,
+  onOpenVitals,
   onSelectDate,
   onTogglePeriodDate,
 }) => {
@@ -67,6 +75,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setYear(now.getFullYear());
     setMonth(now.getMonth());
     setShowMonthPicker(false);
+    onSelectToday();
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -106,6 +115,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   return (
     <section className="surface-card" aria-label="Cycle calendar">
+      <h2 className="section-heading home-calendar-heading">Cycle calendar</h2>
       <div className="cal-header">
         <button type="button" className="cal-nav-btn" onClick={prevMonth} aria-label="Previous month">
           <ChevronLeft size={18} />
@@ -122,7 +132,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <span>{formatMonthYear(year, month)}</span>
             <ChevronDown size={15} aria-hidden="true" />
           </button>
-          {!isCurrentMonth && (
+          {(!isCurrentMonth || selectedDate !== today) && (
             <button type="button" className="week-today-btn highlight" onClick={jumpToToday}>
               Today
             </button>
@@ -180,7 +190,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <p className="section-sub" style={{ margin: 0 }}>
           {editPeriodMode
             ? 'Tap Day 1 to auto-mark ahead; tap any day to adjust or end early'
-            : 'Swipe left or right to switch months · Tap any day to log'}
+            : 'Tap a date to view or edit your log.'}
         </p>
         <button
           type="button"
@@ -220,6 +230,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
             const classes = ['cal-cell'];
             if (dateKey === today) classes.push('today');
+            if (dateKey === selectedDate) classes.push('selected');
             if (summary.isLoggedPeriod) classes.push('period');
             else if (summary.isSpotting) classes.push('spotting');
             else if (summary.isOvulation) classes.push('ovulation');
@@ -239,8 +250,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 key={dateKey}
                 type="button"
                 className={classes.join(' ')}
+                disabled={editPeriodMode && dateKey > today}
+                aria-pressed={editPeriodMode ? summary.isLoggedPeriod : dateKey === selectedDate}
                 onClick={() => (editPeriodMode ? onTogglePeriodDate(dateKey) : onSelectDate(dateKey))}
-                aria-label={`Log for ${dateKey}${summary.isLoggedPeriod ? ' (period logged)' : summary.isPredictedPeriod ? ' (predicted period)' : ''}`}
+                aria-label={`${editPeriodMode ? 'Toggle period for' : 'Select'} ${dateKey}${summary.isLoggedPeriod ? ' (period logged)' : summary.isPredictedPeriod ? ' (predicted period)' : ''}`}
               >
                 <span className="cal-day-num">{dayNumber}</span>
                 <span className="cal-dot-slot">
@@ -251,6 +264,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           })}
         </div>
       </div>
+
+      {selectedDate !== today && !editPeriodMode && (
+        <div className="calendar-selection">
+          <strong role="status">{formatShortDate(selectedDate)}</strong>
+          {selectedDate > today ? <p className="section-sub">Forecast only. Log on the day itself.</p> : (
+            <div className="hero-actions">
+              <button className="btn-secondary" type="button" aria-haspopup="dialog" onClick={() => onOpenSymptoms(selectedDate)}>Symptoms</button>
+              <button className="btn-secondary" type="button" aria-haspopup="dialog" onClick={() => onOpenVitals(selectedDate)}>Log vitals</button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="cal-legend">
         <span className="legend-item">

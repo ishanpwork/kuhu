@@ -67,11 +67,12 @@ class AppErrorBoundary extends React.Component<
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    const hadController = Boolean(navigator.serviceWorker.controller);
+    let hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || reloading) return;
+      if (!hadController) { hadController = true; return; }
+      if (reloading) return;
       reloading = true;
       window.location.reload();
     });

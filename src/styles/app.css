@@ -2007,3 +2007,29 @@ textarea:focus-visible {
   .cycle-next-period strong{font-size:1.12rem;overflow-wrap:normal}
   .cycle-overview .hero-actions button{font-size:.82rem;gap:6px;padding-inline:8px;white-space:nowrap}
 }
+
+/* Home: essential calendar and manual readings, no second symptom ribbon. */
+.bottom-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-vitals-button { display:flex; width:100%; align-items:center; gap:12px; color:var(--ink-primary); background:var(--bg-surface); border:1px solid var(--border-hairline); border-radius:var(--radius-md); padding:12px 16px; text-align:left; min-height:64px; cursor:pointer; }
+.home-vitals-button>span { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.home-vitals-button strong { font-size:.95rem; }
+.home-vitals-button small { color:var(--ink-secondary); font-size:.78rem; line-height:1.3; }
+.home-vitals-button:disabled { opacity:.55; cursor:default; }
+.home-calendar-heading { margin:0 0 12px; }
+.cal-cell.selected { border:1.5px solid var(--accent-menstrual); }
+.cal-cell:disabled { opacity:.45; cursor:default; }
+.cal-grid, .cal-weekdays { gap:2px; }
+.cal-cell { min-height:44px; aspect-ratio:auto; }
+.cal-day-num { max-width:100%; }
+.calendar-selection { border-top:1px solid var(--border-hairline); margin-top:12px; padding-top:12px; }
+.calendar-selection .hero-actions { margin-top:8px; }
+.vitals-fields { display:flex; flex-direction:column; gap:16px; }
+.cal-nav-btn { min-height:44px; min-width:44px; }
+@media (max-width:360px) {
+  .cal-cell { padding:0; }
+  .cal-day-num { width:29px; height:29px; }
+  .cal-title-btn { padding:6px 8px; font-size:.92rem; }
+  .cal-header { gap:4px; }
+}
+.cal-cell { border-width:1.5px; }
+.home-vitals-button:focus-visible,.cal-cell:focus-visible { outline:2px solid var(--ink-primary); outline-offset:2px; }

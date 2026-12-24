@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BarChart3, BotMessageSquare, Calendar as CalendarIcon, Check, ChevronDown, ChevronUp, CloudDownload, Eye, EyeOff, Moon, Pencil, Plus, RotateCcw, SlidersHorizontal, Sparkles, User, X } from 'lucide-react';
+import { BarChart3, BotMessageSquare, Check, ChevronRight, ChevronDown, ChevronUp, CloudDownload, House, Thermometer, SlidersHorizontal, Sparkles, User, X } from 'lucide-react';
 import { CalendarView } from './components/CalendarView';
 import { CareCircleCheckInSheet } from './components/CareCircleCheckInSheet';
 import { CarerHelperView } from './components/CarerHelperView';
@@ -12,7 +12,7 @@ import { MascotCompanion } from './components/MascotCompanion';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { PinLockScreen } from './components/PinLockScreen';
 import { ProfileView } from './components/ProfileView';
-import { PhaseIcon, SymptomIcon } from './components/SymbolIcons';
+import { PhaseIcon } from './components/SymbolIcons';
 import { parseIncomingShortcutUrl } from './lib/appleHealthBridge';
 import {
   getBrandTitle,
@@ -22,8 +22,6 @@ import {
 import {
   addDays,
   diffDays,
-  formatShortDate,
-  getScrollableCalendarStrip,
   parseDateKey,
   todayKey,
 } from './lib/dates';
@@ -66,7 +64,7 @@ import {
 } from './lib/storage';
 import { GOAL_LABELS, type AppBackup, type DailyLog, type TodaySectionId, type UserGoal, type UserSettings } from './types/cycle';
 
-type TabKey = 'today' | 'calendar' | 'insights' | 'profile';
+type TabKey = 'today' | 'insights' | 'profile';
 
 const HEADER_GOAL_LABELS: Record<UserGoal, string> = {
   track_cycle: 'Cycle',
@@ -74,15 +72,8 @@ const HEADER_GOAL_LABELS: Record<UserGoal, string> = {
   track_pregnancy: 'Pregnancy',
   perimenopause: 'Perimenopause',
 };
-const QUICK_SYMPTOMS = ['Cramps', 'Bloating', 'Headache', 'Fatigue', 'Cravings', 'Tender breasts'];
-const DEFAULT_TODAY_ORDER: TodaySectionId[] = ['hero', 'strip', 'checkin', 'whisper'];
-const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
-  ticker: 'Insight ticker (removed)',
-  hero: 'Cycle overview',
-  strip: '90-day strip',
-  whisper: 'Daily whisper',
-  checkin: 'Symptoms',
-};
+const DEFAULT_TODAY_ORDER: TodaySectionId[] = ['hero', 'strip', 'whisper'];
+
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('today');
@@ -94,6 +85,7 @@ export const App: React.FC = () => {
   const [today, setToday] = useState(todayKey);
   const [selectedWeekDay, setSelectedWeekDay] = useState(todayKey);
   const [editingDate, setEditingDate] = useState<string | null>(null);
+  const [logMode, setLogMode] = useState<'symptoms' | 'vitals'>('symptoms');
   const [showAiModal, setShowAiModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showRangeEditor, setShowRangeEditor] = useState(false);
@@ -105,9 +97,6 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [carerSession, setCarerSession] = useState<CarerSession | null>(null);
   const [careCheckInDismissed, setCareCheckInDismissed] = useState(false);
-  const weekStripRef = useRef<HTMLDivElement>(null);
-  const todayDayBtnRef = useRef<HTMLButtonElement>(null);
-  const hasCenteredStripRef = useRef(false);
   const logsRef = useRef<DailyLog[]>([]);
 
   useEffect(() => {
@@ -223,8 +212,9 @@ export const App: React.FC = () => {
         showToast(`Synced ${intent.importedLogs.length} day(s) from Apple Health Shortcut.`);
       }
 
-      if (intent.tab) setTab(intent.tab);
+      if (intent.tab) setTab(intent.tab === 'calendar' ? 'today' : intent.tab);
       if (intent.action === 'checkin') {
+        setLogMode('symptoms');
         setEditingDate(todayKey());
       } else if (intent.action === 'log-period') {
         const tKey = todayKey();
@@ -283,28 +273,7 @@ export const App: React.FC = () => {
     }
   }, [today]);
   const prediction = useMemo(() => computePrediction(logs, settings, today), [logs, settings, today]);
-  const scrollableDays = useMemo(() => getScrollableCalendarStrip(today, 45, 45), [today]);
   const todaySummary = buildDaySummary(today, logMap, prediction, today);
-  const selectedDaySummary = buildDaySummary(selectedWeekDay, logMap, prediction, today);
-  const scrollTodayIntoView = (smooth: boolean) => {
-    const btn = todayDayBtnRef.current;
-    if (!btn || typeof btn.scrollIntoView !== 'function') return;
-    btn.scrollIntoView({
-      behavior: smooth ? 'smooth' : 'auto',
-      inline: 'center',
-      block: 'nearest',
-    });
-  };
-
-  useEffect(() => {
-    if (loading || showOnboarding || isLockedScreen || tab !== 'today') return;
-    const smooth = hasCenteredStripRef.current;
-    const raf = window.requestAnimationFrame(() => {
-      scrollTodayIntoView(smooth);
-      hasCenteredStripRef.current = true;
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [loading, showOnboarding, isLockedScreen, tab]);
 
   // Auto-save incoming Carer Helper updates cleanly without morning approval chores
   useEffect(() => {
@@ -432,6 +401,13 @@ export const App: React.FC = () => {
       showToast('Future dates are estimates. Log symptoms on the day they occur.');
       return;
     }
+    setLogMode('symptoms');
+    setEditingDate(dateKey);
+  };
+
+  const openVitals = (dateKey: string) => {
+    if (dateKey > today) { showToast('Log vitals on the day they are measured.'); return; }
+    setLogMode('vitals');
     setEditingDate(dateKey);
   };
 
@@ -527,20 +503,6 @@ export const App: React.FC = () => {
     }
 
     await handleTogglePeriodForDate(dateKey);
-  };
-
-  const handleToggleQuickSymptom = async (symptom: string) => {
-    if (selectedWeekDay > today) return;
-    const existing = logMap.get(selectedWeekDay) ?? createEmptyLog(selectedWeekDay);
-    const has = existing.symptoms.includes(symptom);
-    const nextSymptoms = has
-      ? existing.symptoms.filter((s) => s !== symptom)
-      : [...existing.symptoms, symptom];
-    await handleSaveLog({
-      ...existing,
-      symptoms: nextSymptoms,
-      updatedAt: new Date().toISOString(),
-    });
   };
 
   const handleUpdateSettings = async (next: UserSettings) => {
@@ -715,55 +677,18 @@ export const App: React.FC = () => {
     settings.customNote,
     settings.copyTone
   );
-  const selectedMonthLabel = parseDateKey(selectedWeekDay).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  });
   const formattedToday = parseDateKey(today).toLocaleDateString(undefined, {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
   });
 
-  const savedOrder = settings.todayLayout?.order ?? DEFAULT_TODAY_ORDER;
-  const todayOrder: TodaySectionId[] = [
-    ...savedOrder.filter((id) => DEFAULT_TODAY_ORDER.includes(id)),
-    ...DEFAULT_TODAY_ORDER.filter((id) => !savedOrder.includes(id)),
-  ];
-  const todayHidden: TodaySectionId[] = (settings.todayLayout?.hidden ?? []).filter((id) =>
-    DEFAULT_TODAY_ORDER.includes(id)
-  );
-  const visibleTodaySections = todayOrder.filter((id) => !todayHidden.includes(id));
-
-  const updateTodayLayout = (nextOrder: TodaySectionId[], nextHidden: TodaySectionId[]) => {
-    void handleUpdateSettings({
-      ...settings,
-      todayLayout: { order: nextOrder, hidden: nextHidden },
-    });
-  };
-
-  const moveTodaySection = (id: TodaySectionId, dir: -1 | 1) => {
-    const visible = visibleTodaySections;
-    const idx = visible.indexOf(id);
-    const swapIdx = idx + dir;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= visible.length) return;
-    const nextVisible = [...visible];
-    [nextVisible[idx], nextVisible[swapIdx]] = [nextVisible[swapIdx], nextVisible[idx]];
-    const nextOrder = [...nextVisible, ...todayHidden];
-    updateTodayLayout(nextOrder, todayHidden);
-  };
-
+  const todayHidden = (settings.todayLayout?.hidden ?? []).filter(id => id === 'whisper');
+  const visibleTodaySections = DEFAULT_TODAY_ORDER.filter(id => !todayHidden.includes(id as 'whisper'));
   const toggleTodaySectionHidden = (id: TodaySectionId) => {
-    const isHidden = todayHidden.includes(id);
-    const nextHidden = isHidden
-      ? todayHidden.filter((x) => x !== id)
-      : [...todayHidden, id];
-    updateTodayLayout(todayOrder, nextHidden);
+    const hidden = todayHidden.includes('whisper') ? [] : [id];
+    void handleUpdateSettings({ ...settings, todayLayout: {order: DEFAULT_TODAY_ORDER, hidden} });
   };
-
-  const isCustomLayout =
-    todayHidden.length > 0 ||
-    todayOrder.some((id, idx) => DEFAULT_TODAY_ORDER[idx] !== id);
 
   const renderTodaySection = (sectionId: TodaySectionId) => {
     switch (sectionId) {
@@ -771,94 +696,50 @@ export const App: React.FC = () => {
         return null; // Legacy saved layouts never bring back the removed ticker.
       case 'hero':
         return (
+          <React.Fragment key="hero">
           <CycleRing
-            key="hero"
             prediction={prediction}
             goal={settings.goal}
             displayName={settings.displayName}
             cycleMin={settings.cycleLengthMin ?? settings.defaultCycleLength}
             cycleMax={settings.cycleLengthMax ?? settings.defaultCycleLength}
-            isTodayLoggedPeriod={selectedDaySummary.isLoggedPeriod}
-            isSelectedPredictedPeriod={selectedDaySummary.isPredictedPeriod}
+            isTodayLoggedPeriod={todaySummary.isLoggedPeriod}
+            isSelectedPredictedPeriod={todaySummary.isPredictedPeriod}
             isSelectedEndedHere={Boolean(
               prediction.currentCycleStart &&
-                settings.periodEndedDates?.[prediction.currentCycleStart] === selectedWeekDay
+                settings.periodEndedDates?.[prediction.currentCycleStart] === today
             )}
             selectedCycleDayOffset={
-              prediction.currentCycleStart && selectedWeekDay >= prediction.currentCycleStart
-                ? selectedDaySummary.cycleDay
+              prediction.currentCycleStart && today >= prediction.currentCycleStart
+                ? todaySummary.cycleDay
                 : null
             }
-            isSelectedFuture={selectedWeekDay > today}
-            selectedCycleDay={selectedDaySummary.cycleDay}
-            selectedDateLabel={
-              selectedWeekDay !== today ? formatShortDate(selectedWeekDay) : undefined
-            }
-            onTogglePeriodToday={() => void handleHeroPeriodAction(selectedWeekDay)}
-            onOpenLogToday={() => openSymptoms(selectedWeekDay)}
+            isSelectedFuture={false}
+            selectedCycleDay={todaySummary.cycleDay}
+            onTogglePeriodToday={() => void handleHeroPeriodAction(today)}
+            onOpenLogToday={() => openSymptoms(today)}
             onEditRange={openRangeEditor}
           />
+          <button className="home-vitals-button" type="button" aria-haspopup="dialog" onClick={() => openVitals(today)}>
+            <Thermometer size={20} aria-hidden="true" />
+            <span><strong>Log vitals</strong><small>Temperature, tests, sleep &amp; more</small></span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          </React.Fragment>
         );
       case 'strip':
         return (
-          <section key="strip" className="editorial-week-band" aria-label="Scrollable home calendar">
-            <div className="week-strip-header">
-              <span className="week-strip-month">
-                {selectedMonthLabel}
-                {selectedWeekDay !== today ? ` · ${formatShortDate(selectedWeekDay)}` : ''}
-              </span>
-              <button
-                type="button"
-                className={`week-today-btn ${selectedWeekDay !== today ? 'highlight' : ''}`}
-                onClick={() => {
-                  setSelectedWeekDay(today);
-                  scrollTodayIntoView(true);
-                }}
-              >
-                Today
-              </button>
-            </div>
-            <div
-              ref={weekStripRef}
-              className="week-strip"
-              role="region"
-              aria-label="Scrollable daily strip"
-            >
-              {scrollableDays.map((dKey) => {
-                const dt = parseDateKey(dKey);
-                const weekdayShort = dt.toLocaleDateString(undefined, { weekday: 'narrow' });
-                const dayNum = dt.getDate();
-                const monthTag =
-                  dayNum === 1 ? dt.toLocaleDateString(undefined, { month: 'short' }) : null;
-                const s = buildDaySummary(dKey, logMap, prediction, today);
-
-                const cls = ['week-day-btn'];
-                if (dKey === selectedWeekDay) cls.push('selected');
-                if (dKey === today) cls.push('is-today');
-                if (s.isLoggedPeriod) cls.push('period');
-                else if (s.isSpotting) cls.push('spotting');
-                else if (s.isOvulation) cls.push('ovulation');
-                else if (s.isPredictedPeriod) cls.push('predicted');
-                else if (s.isDelayedPeriod) cls.push('delayed');
-                else if (s.isFertile) cls.push('fertile');
-
-                return (
-                  <button
-                    key={dKey}
-                    ref={dKey === today ? todayDayBtnRef : undefined}
-                    type="button"
-                    className={cls.join(' ')}
-                    onClick={() => setSelectedWeekDay(dKey)}
-                    aria-label={formatShortDate(dKey)}
-                  >
-                    <span className="wk-label">{monthTag ?? weekdayShort}</span>
-                    <span className="wk-num">{dayNum}</span>
-                    <span className="dot-row">{s.hasLog && <span className="mini-dot" />}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+          <CalendarView
+            key="strip"
+            logMap={logMap}
+            prediction={prediction}
+            selectedDate={selectedWeekDay}
+            onSelectDate={setSelectedWeekDay}
+            onSelectToday={() => setSelectedWeekDay(today)}
+            onTogglePeriodDate={handleTogglePeriodForDate}
+            onOpenSymptoms={openSymptoms}
+            onOpenVitals={openVitals}
+          />
         );
       case 'whisper':
         return (
@@ -886,45 +767,8 @@ export const App: React.FC = () => {
           </section>
         );
       case 'checkin':
-        return (
-          <section key="checkin" className="editorial-checkin-block" aria-label="Symptoms">
-            <div className="editorial-checkin-head">
-              <div>
-                <h2 className="section-heading" style={{ fontSize: '1.04rem', margin: 0 }}>
-                  Symptoms
-                  {selectedWeekDay !== today ? ` · ${formatShortDate(selectedWeekDay)}` : ''}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="editorial-text-link"
-                onClick={() => openSymptoms(selectedWeekDay)}
-                disabled={selectedWeekDay > today}
-              >
-                <Pencil size={13} aria-hidden="true" />
-                Edit log
-              </button>
-            </div>
-            <div className="quick-chip-scroll">
-              {QUICK_SYMPTOMS.map((symptom) => {
-                const active = selectedDaySummary.log?.symptoms.includes(symptom) ?? false;
-                return (
-                  <button
-                    key={symptom}
-                    type="button"
-                    className={`chip ${active ? 'active' : ''}`}
-                    onClick={() => handleToggleQuickSymptom(symptom)}
-                    aria-pressed={active}
-                    disabled={selectedWeekDay > today}
-                  >
-                    <SymptomIcon symptom={symptom} size={14} />
-                    {symptom}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        );
+        return null; // Legacy quick symptom card replaced by a single Symptoms action.
+
     }
   };
 
@@ -971,109 +815,16 @@ export const App: React.FC = () => {
           <>
             {visibleTodaySections.map((id) => renderTodaySection(id))}
 
-            {/* Bottom Reorder & Hidden Components Drawer */}
-            <section className="accordion-card" aria-label="Customize Today cards">
-              <button
-                type="button"
-                className="accordion-trigger"
-                style={{ minHeight: 48, padding: '10px 16px' }}
-                aria-expanded={showLayoutDrawer}
-                onClick={() => setShowLayoutDrawer((v) => !v)}
-              >
-                <span className="accordion-title-wrap">
-                  <SlidersHorizontal size={16} aria-hidden="true" />
-                  <span>
-                    <span className="accordion-title" style={{ fontSize: '0.94rem' }}>
-                      Arrange &amp; hidden cards
-                    </span>
-                    <span className="accordion-sub">
-                      {todayHidden.length > 0
-                        ? `${todayHidden.length} hidden in drawer · tap to manage`
-                        : 'Reorder sections or hide cards'}
-                    </span>
-                  </span>
-                </span>
+            <section className="accordion-card" aria-label="Customize Home">
+              <button type="button" className="accordion-trigger" aria-expanded={showLayoutDrawer} onClick={() => setShowLayoutDrawer(v => !v)}>
+                <span className="accordion-title-wrap"><SlidersHorizontal size={16} aria-hidden="true" /><span className="accordion-title">Customize Home</span></span>
                 {showLayoutDrawer ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
               </button>
-
-              {showLayoutDrawer && (
-                <div className="accordion-body">
-                  <div className="layout-drawer-list">
-                    {visibleTodaySections.map((id, idx) => (
-                      <div key={id} className="layout-drawer-row">
-                        <span className="layout-drawer-name">{TODAY_SECTION_LABELS[id]}</span>
-                        <div className="layout-drawer-actions">
-                          <button
-                            type="button"
-                            className="layout-icon-btn"
-                            disabled={idx === 0}
-                            aria-label={`Move ${TODAY_SECTION_LABELS[id]} up`}
-                            onClick={() => moveTodaySection(id, -1)}
-                          >
-                            <ArrowUp size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="layout-icon-btn"
-                            disabled={idx === visibleTodaySections.length - 1}
-                            aria-label={`Move ${TODAY_SECTION_LABELS[id]} down`}
-                            onClick={() => moveTodaySection(id, 1)}
-                          >
-                            <ArrowDown size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="layout-icon-btn"
-                            aria-label={`Hide ${TODAY_SECTION_LABELS[id]}`}
-                            onClick={() => toggleTodaySectionHidden(id)}
-                          >
-                            <EyeOff size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {todayHidden.length > 0 && (
-                    <div style={{ marginTop: 12 }}>
-                      <div className="field-label" style={{ marginBottom: 6 }}>
-                        Hidden drawer ({todayHidden.length})
-                      </div>
-                      <div className="layout-drawer-list">
-                        {todayHidden.map((id) => (
-                          <div key={id} className="layout-drawer-row muted">
-                            <span className="layout-drawer-name">{TODAY_SECTION_LABELS[id]}</span>
-                            <button
-                              type="button"
-                              className="chip"
-                              style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
-                              onClick={() => toggleTodaySectionHidden(id)}
-                            >
-                              <Eye size={13} />
-                              Show
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {isCustomLayout && (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      style={{ marginTop: 10, width: '100%' }}
-                      onClick={() => {
-                        updateTodayLayout(DEFAULT_TODAY_ORDER, []);
-                        showToast('Today layout reset.');
-                      }}
-                    >
-                      <RotateCcw size={14} />
-                      Reset default order
-                    </button>
-                  )}
-                </div>
-              )}
+              {showLayoutDrawer && <div className="accordion-body">
+                <button className="btn-secondary" type="button" onClick={() => toggleTodaySectionHidden('whisper')}>
+                  {todayHidden.includes('whisper') ? 'Show daily whisper' : 'Hide daily whisper'}
+                </button>
+              </div>}
             </section>
 
             {showWeeklyBackupNudge && (
@@ -1122,15 +873,6 @@ export const App: React.FC = () => {
           </>
         )}
 
-        {tab === 'calendar' && (
-          <CalendarView
-            logMap={logMap}
-            prediction={prediction}
-            onSelectDate={openSymptoms}
-            onTogglePeriodDate={handleTogglePeriodForDate}
-          />
-        )}
-
         {tab === 'insights' && (
           <InsightsView
             logs={logs}
@@ -1177,24 +919,8 @@ export const App: React.FC = () => {
           className={`nav-btn ${tab === 'today' ? 'active' : ''}`}
           onClick={() => setTab('today')}
         >
-          <Moon size={18} />
-          <span>Today</span>
-        </button>
-        <button
-          type="button"
-          className={`nav-btn ${tab === 'calendar' ? 'active' : ''}`}
-          onClick={() => setTab('calendar')}
-        >
-          <CalendarIcon size={18} />
-          <span>Calendar</span>
-        </button>
-        <button
-          type="button"
-          className="nav-fab-btn"
-          aria-label="Log today's symptoms"
-          onClick={() => openSymptoms(selectedWeekDay)}
-        >
-          <Plus size={22} />
+          <House size={18} />
+          <span>Home</span>
         </button>
         <button
           type="button"
@@ -1218,6 +944,8 @@ export const App: React.FC = () => {
         const editingSummary = buildDaySummary(editingDate, logMap, prediction, today);
         return (
           <DailyLogSheet
+            key={`${editingDate}-${logMode}`}
+            mode={logMode}
             dateKey={editingDate}
             initialLog={logMap.get(editingDate)}
             allLogs={logs}
