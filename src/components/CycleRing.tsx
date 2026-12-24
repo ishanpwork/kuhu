@@ -3,6 +3,7 @@ import { CalendarDays, Droplets, Hourglass, Pencil, SlidersHorizontal } from 'lu
 import type { CyclePrediction, UserGoal } from '../types/cycle';
 import { formatDateRangeNoYear, formatShortDate } from '../lib/dates';
 import { PhaseIcon } from './SymbolIcons';
+import { GauraiyaPhaseMark } from './GauraiyaPhaseMark';
 
 interface CycleRingProps {
   prediction: CyclePrediction;
@@ -55,48 +56,48 @@ export const CycleRing: React.FC<CycleRingProps> = ({
 
   return (
     <section className="editorial-hero cycle-overview" aria-label="Cycle overview">
-      <div className="cycle-overview-top">
-        <div className="cycle-day-block">
-          <span className="cycle-overview-label">{pregnancy ? 'Pregnancy' : 'Current cycle'}</span>
-          <h2 className="editorial-display-title" aria-live="polite">
+      <div className="gauraiya-cycle-panel">
+        <div className="cycle-overview-top">
+          <div className="cycle-day-block">
+            <span className="cycle-overview-label">{pregnancy ? 'Pregnancy' : 'Your cycle today'}</span>
+            <h2 className="editorial-display-title" aria-live="polite">
+              {pregnancy
+                ? prediction.pregnancyWeek !== undefined ? `Week ${prediction.pregnancyWeek}` : 'Set due date'
+                : day !== null ? `Day ${day}` : 'Ready to track'}
+            </h2>
             {pregnancy
-              ? prediction.pregnancyWeek !== undefined ? `Week ${prediction.pregnancyWeek}` : 'Set due date'
-              : day !== null ? `Day ${day}` : 'Ready to track'}
-          </h2>
-          {pregnancy
-            ? <p className="cycle-overview-detail">{prediction.pregnancyWeek !== undefined ? `Day ${prediction.pregnancyDay ?? 0} of this week` : 'Add an estimated due date in Profile.'}</p>
-            : <p className="cycle-overview-detail">{prediction.currentCycleStart ? `Started ${formatShortDate(prediction.currentCycleStart)}` : 'Log when your period starts.'}</p>}
+              ? <p className="cycle-overview-detail">{prediction.pregnancyWeek !== undefined ? `Day ${prediction.pregnancyDay ?? 0} of this week` : 'Add an estimated due date in Profile.'}</p>
+              : <>
+                <span className={`cycle-phase-label ${phase ?? 'unknown'}`}>
+                  <PhaseIcon phase={phase} size={17} />{phaseText}
+                </span>
+                <p className="cycle-overview-detail">
+                  {prediction.currentCycleStart ? `Started ${formatShortDate(prediction.currentCycleStart)}. ` : ''}
+                  {phase === 'menstrual' ? 'Based on your logged period.'
+                    : phase ? 'Estimated from cycle history and logged signs.'
+                      : day !== null ? 'Phase not reliably estimated.'
+                        : 'Log when your period starts.'}
+                </p>
+              </>}
+          </div>
+          <GauraiyaPhaseMark phase={pregnancy ? null : phase} />
         </div>
         {!pregnancy && (
-          <div className="cycle-next-period">
-            <span className="cycle-overview-label"><CalendarDays size={15} aria-hidden="true" /> Next period</span>
-            <strong>{prediction.isPeriodDelayed ? `${prediction.daysLate}d late` : nextPeriod}</strong>
-            <span className="cycle-overview-detail">{prediction.isPeriodDelayed
-              ? (prediction.nextPeriodStart ? `Expected ${formatShortDate(prediction.nextPeriodStart)}` : 'Not estimated')
-              : prediction.nextPeriodStart ? 'Estimated' : 'Log a period to begin'}</span>
+          <div className="cycle-period-row">
+            <div className="cycle-next-period">
+              <span className="cycle-overview-label"><CalendarDays size={15} aria-hidden="true" /> Next period</span>
+              <strong>{prediction.isPeriodDelayed ? `${prediction.daysLate}d late` : nextPeriod}</strong>
+              <span className="cycle-overview-detail">{prediction.isPeriodDelayed
+                ? (prediction.nextPeriodStart ? `Expected ${formatShortDate(prediction.nextPeriodStart)}` : 'Not estimated')
+                : prediction.nextPeriodStart ? 'Estimated' : 'Log a period to begin'}</span>
+            </div>
+            {onEditRange && <button type="button" className="hero-symbol-chip editable"
+              onClick={onEditRange} aria-label={`Edit cycle range (${rangeLabel})`}>
+              <Hourglass size={15} aria-hidden="true" /><span>{rangeLabel}</span><Pencil size={12} aria-hidden="true" />
+            </button>}
           </div>
         )}
       </div>
-      {!pregnancy && (
-        <div className="cycle-phase-row">
-          <div className="cycle-phase-copy">
-            <span className={`cycle-phase-label ${phase ?? 'unknown'}`}>
-              <PhaseIcon phase={phase} size={19} />
-              {phaseText}
-            </span>
-            <p className="cycle-overview-detail">
-              {phase === 'menstrual' ? 'Based on your logged period; later days are estimated.'
-                : phase ? 'Estimated from cycle history and logged signs.'
-                  : day !== null ? 'Not enough information to identify the phase reliably.'
-                    : 'Phase estimates appear after your first period log.'}
-            </p>
-          </div>
-          {onEditRange && <button type="button" className="hero-symbol-chip editable"
-            onClick={onEditRange} aria-label={`Edit cycle range (${rangeLabel})`}>
-            <Hourglass size={15} aria-hidden="true" /><span>{rangeLabel}</span><Pencil size={12} aria-hidden="true" />
-          </button>}
-        </div>
-      )}
       {selectedDateLabel && (
         <p className="cycle-selected-date">
           {isSelectedFuture ? `Viewing ${selectedDateLabel} · estimates only`

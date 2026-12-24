@@ -1,13 +1,12 @@
 // Increment this ID only when a new user-facing update should be announced.
 // Keep it independent from the service-worker build/cache stamp.
 export const LATEST_RELEASE = {
-  id: 'home-calendar-vitals-1',
+  id: 'gauraiya-nesting-1',
   title: "What's new in Kuhu",
   items: [
-    'Your full monthly calendar is now on Home.',
-    'Symptoms has one simple place to log how you feel.',
-    'Log vitals keeps temperature, tests and other manual readings together.',
-    'Clearing symptoms keeps your period and vitals records safe.',
+    'Gauraiya now has a different illustration for each cycle phase.',
+    'Home has a clearer cycle overview and smaller logging buttons.',
+    'Your calendar, symptoms and vitals remain right where you left them.',
   ],
 } as const;
 
