@@ -48,7 +48,7 @@ interface DailyLogSheetProps {
   onAddCustomMood?: (label: string) => void;
   onAddCustomTrigger?: (label: string) => void;
   onAddCustomActivity?: (label: string) => void;
-  onSave: (log: DailyLog) => void;
+  onSave: (log: DailyLog) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -161,6 +161,7 @@ const TagPickerSection: React.FC<TagPickerSectionProps> = ({
             key={item}
             type="button"
             className={`chip ${selected.includes(item) ? `active ${activeClass}`.trim() : ''}`}
+            aria-pressed={selected.includes(item)}
             onClick={() => onToggleItem(item)}
           >
             {renderIcon?.(item)}
@@ -241,6 +242,8 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
     return base;
   });
 
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [newSymptom, setNewSymptom] = useState('');
   const [newMood, setNewMood] = useState('');
   const [newTrigger, setNewTrigger] = useState('');
@@ -314,15 +317,23 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
   const toggleInList = (list: string[], item: string) =>
     list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 
-  const handleSave = () => {
-    onSave({ ...draft, updatedAt: new Date().toISOString() });
-    onClose();
+  // Keep the sheet open until the IndexedDB transaction has committed; closing
+  // immediately made a fast reload lose a just-saved symptom.
+  const saveAndClose = async (log: DailyLog) => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(log);
+      onClose();
+    } catch {
+      setSaveError('Could not save this entry. Your changes are still here; please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
-
-  const handleClearDay = () => {
-    onSave(createEmptyLog(dateKey));
-    onClose();
-  };
+  const handleSave = () => void saveAndClose({ ...draft, updatedAt: new Date().toISOString() });
+  const handleClearDay = () => void saveAndClose(createEmptyLog(dateKey));
 
   const commitCustom = (
     raw: string,
@@ -363,7 +374,7 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
               {phase ? ` · ${PHASE_LABELS[phase]}` : ''}
             </p>
           </div>
-          <button type="button" className="cal-nav-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="cal-nav-btn" onClick={onClose} disabled={saving} aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -380,6 +391,7 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
                   key={opt.value}
                   type="button"
                   className={`chip ${draft.flow === opt.value ? 'active menstrual' : ''}`}
+                  aria-pressed={draft.flow === opt.value}
                   onClick={() => setDraft((d) => ({ ...d, flow: opt.value }))}
                 >
                   <FlowGlyph flow={opt.value} />
@@ -761,6 +773,7 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
             />
           </div>
 
+          {saveError && <p role="alert" className="section-sub">{saveError}</p>}
           <div className="hero-actions" style={{ marginTop: 0 }}>
             {initialLog && (
               <button
@@ -768,14 +781,15 @@ export const DailyLogSheet: React.FC<DailyLogSheetProps> = ({
                 className="btn-secondary"
                 style={{ flex: '0 0 auto', color: 'var(--accent-menstrual)' }}
                 onClick={handleClearDay}
+                disabled={saving}
                 aria-label="Clear day log"
               >
                 <Trash2 size={16} />
                 Clear
               </button>
             )}
-            <button type="button" className="btn-primary" onClick={handleSave}>
-              Save symptoms
+            <button type="button" className="btn-primary" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving…' : 'Save symptoms'}
             </button>
           </div>
         </div>

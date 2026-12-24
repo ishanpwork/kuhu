@@ -241,9 +241,15 @@ export function computePrediction(
   // Auto-mark remaining days ahead of the active period based on typical period length,
   // unless the user explicitly ended this period early.
   const explicitEndedDate = settings.periodEndedDates?.[currentCycleStart];
+  // A single short or incomplete historical bleed is too little evidence to
+  // shorten a newly started period. Keep the configured baseline until two
+  // periods are recorded; an explicit end for this period still takes priority.
+  const currentPeriodEstimate = completedPeriodLengths.length < 2
+    ? Math.max(averagePeriodLength, settings.defaultPeriodLength)
+    : averagePeriodLength;
   let expectedCurrentPeriodEnd = addDays(
     currentCycleStart,
-    Math.max(latestCycle.periodLength, averagePeriodLength) - 1
+    Math.max(latestCycle.periodLength, currentPeriodEstimate) - 1
   );
   if (explicitEndedDate && explicitEndedDate >= currentCycleStart) {
     expectedCurrentPeriodEnd =

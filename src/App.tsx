@@ -68,6 +68,12 @@ import { GOAL_LABELS, type AppBackup, type DailyLog, type TodaySectionId, type U
 
 type TabKey = 'today' | 'calendar' | 'insights' | 'profile';
 
+const HEADER_GOAL_LABELS: Record<UserGoal, string> = {
+  track_cycle: 'Cycle',
+  get_pregnant: 'Conceive',
+  track_pregnancy: 'Pregnancy',
+  perimenopause: 'Perimenopause',
+};
 const QUICK_SYMPTOMS = ['Cramps', 'Bloating', 'Headache', 'Fatigue', 'Cravings', 'Tender breasts'];
 const DEFAULT_TODAY_ORDER: TodaySectionId[] = ['hero', 'strip', 'checkin', 'whisper'];
 const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
@@ -538,8 +544,10 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateSettings = async (next: UserSettings) => {
-    setSettings(next);
+    // The UI reflects a settings change only once it has been committed.
+    // A quick app reload must not silently revert a selected preference.
     await saveSettings(next);
+    setSettings(next);
   };
 
   const handleImportBackup = async (backup: AppBackup) => {
@@ -931,11 +939,11 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="goal-pill"
-            aria-label="Switch tracking chapter"
+            aria-label={`Switch tracking chapter: ${GOAL_LABELS[settings.goal]}`}
             onClick={() => setShowGoalSwitcher(true)}
           >
             <PhaseIcon phase={prediction.currentPhase} size={14} />
-            <span className="goal-pill-label">{GOAL_LABELS[settings.goal]}</span>
+            <span className="goal-pill-label">{HEADER_GOAL_LABELS[settings.goal]}</span>
             <ChevronDown size={13} aria-hidden="true" />
           </button>
           <button
@@ -1255,7 +1263,7 @@ export const App: React.FC = () => {
           className="sheet-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Switch tracking chapter"
+          aria-label={`Switch tracking chapter: ${GOAL_LABELS[settings.goal]}`}
         >
           <div className="sheet-panel">
             <div className="sheet-header">

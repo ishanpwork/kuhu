@@ -70,7 +70,7 @@ export const CycleRing: React.FC<CycleRingProps> = ({
         {!pregnancy && (
           <div className="cycle-next-period">
             <span className="cycle-overview-label"><CalendarDays size={15} aria-hidden="true" /> Next period</span>
-            <strong>{prediction.isPeriodDelayed ? `${prediction.daysLate}d past estimate` : nextPeriod}</strong>
+            <strong>{prediction.isPeriodDelayed ? `${prediction.daysLate}d late` : nextPeriod}</strong>
             <span className="cycle-overview-detail">{prediction.isPeriodDelayed
               ? (prediction.nextPeriodStart ? `Expected ${formatShortDate(prediction.nextPeriodStart)}` : 'Not estimated')
               : prediction.nextPeriodStart ? 'Estimated' : 'Log a period to begin'}</span>

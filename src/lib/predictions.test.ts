@@ -319,3 +319,16 @@ describe('Shreeya’s cycle dashboard feedback', () => {
     expect(html).not.toContain('>Fertile<');
   });
 });
+
+it('does not end a new period prematurely based on one unusually short recorded period', () => {
+  const logs = [
+    { ...createEmptyLog('2026-12-24'), flow: 'medium' as const },
+    { ...createEmptyLog('2027-01-22'), flow: 'medium' as const },
+  ];
+  const settings = { ...DEFAULT_SETTINGS, periodEndedDates: { '2026-12-24': '2026-12-24' } };
+  const prediction = computePrediction(logs, settings, '2027-01-23');
+  expect(prediction.currentCycleStart).toBe('2027-01-22');
+  expect(prediction.currentCycleDay).toBe(2);
+  expect(prediction.currentPhase).toBe('menstrual');
+  expect(prediction.currentPeriodExpectedDuration).toBe(DEFAULT_SETTINGS.defaultPeriodLength);
+});

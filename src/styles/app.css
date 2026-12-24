@@ -1995,3 +1995,15 @@ textarea:focus-visible {
   .cycle-phase-row .hero-symbol-chip{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){.cycle-overview *, .editorial-checkin-block *{transition:none!important;animation:none!important}}
+
+/* Compact header labels remain readable and touch targets stay comfortably sized. */
+.goal-pill{min-height:44px;max-width:152px;padding-inline:10px}
+.goal-pill svg{flex-shrink:0}
+.ai-header-btn,.mascot-header-btn{min-width:44px;min-height:44px}
+@media(max-width:360px){.top-header{padding-inline:16px;gap:7px}.header-right-group{gap:5px}.goal-pill{max-width:112px;padding-inline:7px}}
+
+@media(max-width:360px){
+  .cycle-overview-top{grid-template-columns:minmax(0,1fr) minmax(95px,.82fr)}
+  .cycle-next-period strong{font-size:1.12rem;overflow-wrap:normal}
+  .cycle-overview .hero-actions button{font-size:.82rem;gap:6px;padding-inline:8px;white-space:nowrap}
+}
