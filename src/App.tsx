@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, BotMessageSquare, Check, ChevronRight, ChevronDown, ChevronUp, CloudDownload, House, Thermometer, SlidersHorizontal, Sparkles, User, X } from 'lucide-react';
 import { CalendarView } from './components/CalendarView';
+import { WhatsNewCard } from './components/WhatsNewCard';
+import { dismissRelease, shouldShowRelease } from './lib/whatsNew';
 import { CareCircleCheckInSheet } from './components/CareCircleCheckInSheet';
 import { CarerHelperView } from './components/CarerHelperView';
 import { CycleRangePicker } from './components/CycleRangePicker';
@@ -87,6 +89,7 @@ export const App: React.FC = () => {
   const [editingDate, setEditingDate] = useState<string | null>(null);
   const [logMode, setLogMode] = useState<'symptoms' | 'vitals'>('symptoms');
   const [showAiModal, setShowAiModal] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showRangeEditor, setShowRangeEditor] = useState(false);
   const [showGoalSwitcher, setShowGoalSwitcher] = useState(false);
@@ -243,7 +246,10 @@ export const App: React.FC = () => {
       );
       setIsPersistent(persisted);
       setUnlocked(!workingSettings.pinHash);
-      setShowOnboarding(!workingSettings.onboardingCompleted && workingLogs.length === 0);
+      const existingJournal = workingSettings.onboardingCompleted || workingLogs.length > 0;
+      setShowOnboarding(!existingJournal);
+      try { setShowWhatsNew(shouldShowRelease(window.localStorage, existingJournal)); }
+      catch { setShowWhatsNew(existingJournal); }
       setLoading(false);
     })();
     return () => {
@@ -813,6 +819,10 @@ export const App: React.FC = () => {
       <main className="main-content">
         {tab === 'today' && (
           <>
+            {showWhatsNew && <WhatsNewCard onDismiss={() => {
+              try { dismissRelease(window.localStorage); } catch { /* storage unavailable */ }
+              setShowWhatsNew(false);
+            }} />}
             {visibleTodaySections.map((id) => renderTodaySection(id))}
 
             <section className="accordion-card" aria-label="Customize Home">

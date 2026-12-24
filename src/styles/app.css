@@ -2033,3 +2033,22 @@ textarea:focus-visible {
 }
 .cal-cell { border-width:1.5px; }
 .home-vitals-button:focus-visible,.cal-cell:focus-visible { outline:2px solid var(--ink-primary); outline-offset:2px; }
+
+/* Non-modal, versioned release notice. The journal remains usable without dismissal. */
+.whats-new-card {
+  border:1px solid var(--border-hairline);
+  border-radius:var(--radius-md);
+  background:var(--bg-surface);
+  color:var(--ink-primary);
+  padding:14px 16px;
+  display:grid;
+  gap:12px;
+}
+.whats-new-heading { display:flex; align-items:center; gap:9px; }
+.whats-new-heading h2 { margin:0; font:600 1.13rem/1.25 var(--font-display); }
+.whats-new-icon { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--accent-menstrual-soft); color:var(--accent-menstrual); flex-shrink:0; }
+.whats-new-card ul { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.whats-new-card li { display:flex; gap:8px; align-items:baseline; font-size:.88rem; line-height:1.4; color:var(--ink-secondary); }
+.whats-new-card li svg { flex-shrink:0; color:var(--accent-menstrual); align-self:flex-start; margin-top:2px; }
+.whats-new-card .btn-primary { flex:none; width:100%; min-height:44px; }
+.whats-new-card .btn-primary:focus-visible { outline:2px solid var(--ink-primary); outline-offset:2px; }
