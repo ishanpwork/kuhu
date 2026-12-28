@@ -21,6 +21,13 @@ export const AI_MEMORY_RECENT_WINDOW = 6;
 export const AI_MEMORY_COMPACT_TRIGGER = 8;
 
 const VALID_GEMINI_MODELS = new Set<string>(GEMINI_MODEL_OPTIONS.map((m) => m.id));
+const WORKERS_AI_MODEL_IDS = new Set<string>(
+  GEMINI_MODEL_OPTIONS.filter((m) => m.provider === 'workers-ai').map((m) => m.id)
+);
+
+export function isWorkersAiModel(model?: string): boolean {
+  return Boolean(model && WORKERS_AI_MODEL_IDS.has(model));
+}
 
 export function resolveGeminiModel(model?: string): GeminiModelId {
   if (model && VALID_GEMINI_MODELS.has(model)) {
@@ -30,22 +37,62 @@ export function resolveGeminiModel(model?: string): GeminiModelId {
 }
 
 export function getGeminiEndpoint(model?: string): string {
-  return `https://generativelanguage.googleapis.com/v1beta/models/${resolveGeminiModel(model)}:generateContent`;
+  const resolved = resolveGeminiModel(model);
+  const geminiModel = isWorkersAiModel(resolved) ? DEFAULT_GEMINI_MODEL : resolved;
+  return `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
 }
 
 /**
- * Optional self-hosted proxy, set with VITE_GEMINI_PROXY_URL at build time.
- * Empty by default: the public build ships no shared credential and calls no
- * proxy unless you point it at one yourself. Bring-your-own-key is the default.
+ * Optional self-hosted proxy, set with VITE_GEMINI_PROXY_URL at build time
+ * or a user-configured Cloudflare Worker URL in Profile settings.
+ * Empty by default: the public open-source build ships no shared credential
+ * and calls no proxy unless configured.
  */
-export function getGeminiProxyUrl(): string {
+export function getGeminiProxyUrl(customProxyUrl?: string): string {
+  const custom = (customProxyUrl ?? '').trim();
+  if (custom) return custom;
   const envUrl = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
     ?.VITE_GEMINI_PROXY_URL;
   return (envUrl ?? '').trim();
 }
 
-export function isGeminiAvailable(apiKey?: string): boolean {
-  return Boolean(apiKey?.trim() || getGeminiProxyUrl());
+export function isGeminiAvailable(apiKey?: string, customProxyUrl?: string): boolean {
+  return Boolean(apiKey?.trim() || getGeminiProxyUrl(customProxyUrl));
+}
+
+export interface AiGuardrailAssessment {
+  status: 'ok' | 'crisis' | 'medical_red_flag';
+  directReply?: string;
+  urgentNotice?: string;
+}
+
+/**
+ * Deterministic client-side safety & medical red-flag guardrail that runs before
+ * any AI call (Workers AI, Gemini BYOK, or offline).
+ */
+export function assessAiInputGuardrail(text: string): AiGuardrailAssessment {
+  const clean = text.trim();
+  if (
+    /\b(kill\s*myself|suicide|suicidal|end\s*my\s*life|hurt\s*myself|self[- ]?harm)\b/i.test(clean)
+  ) {
+    return {
+      status: 'crisis',
+      directReply:
+        'If you are feeling overwhelmed or thinking about hurting yourself, please reach out for support right away: call or text 988 in the US or Canada, contact your local emergency number, or reach a trusted person nearby. You do not have to go through this alone.',
+    };
+  }
+  if (
+    /\b(soak(ing)?\s*(a|one)?\s*(pad|tampon).*(hour|hr)|bleeding\s*through.*hour|hemorrhag|faint(ing|ed)|passed\s*out|severe\s*(one[- ]sided|pelvic|abdominal)\s*pain.*fever|ectopic|bleeding\s*(while|during)\s*pregnan)\b/i.test(
+      clean
+    )
+  ) {
+    return {
+      status: 'medical_red_flag',
+      urgentNotice:
+        'Urgent care note: symptoms like soaking through a pad every hour for 2+ hours, severe pelvic pain with fever, fainting, or bleeding during pregnancy need prompt in-person medical evaluation.',
+    };
+  }
+  return { status: 'ok' };
 }
 
 /**
@@ -241,21 +288,30 @@ function voiceInstruction(tone: CopyTone): string {
 async function callGemini(
   apiKey: string | undefined,
   body: Record<string, unknown>,
-  model?: string
+  model?: string,
+  customProxyUrl?: string
 ): Promise<string> {
   const trimmedKey = apiKey?.trim();
-  const proxyUrl = getGeminiProxyUrl();
+  const proxyUrl = getGeminiProxyUrl(customProxyUrl);
+  const resolvedModel = resolveGeminiModel(model);
+  const wantsWorkersAi = isWorkersAiModel(resolvedModel);
+
+  if (wantsWorkersAi && !proxyUrl && !trimmedKey) {
+    throw new Error('Connect a Cloudflare Worker URL or add a Gemini key in Profile settings.');
+  }
   if (!trimmedKey && !proxyUrl) {
-    throw new Error('Add your own Gemini API key in Profile settings to use Kuhu AI.');
+    throw new Error('Connect a Cloudflare Worker URL or add your Gemini API key in Profile settings.');
   }
 
-  const resolvedModel = resolveGeminiModel(model);
-  const endpoint = trimmedKey ? getGeminiEndpoint(resolvedModel) : proxyUrl;
-  const payload = trimmedKey ? body : { ...body, model: resolvedModel };
+  // Open-source Llama 3.2 models always route through the Cloudflare Worker proxy when configured
+  const useProxy = Boolean(proxyUrl) && (wantsWorkersAi || !trimmedKey);
+  const effectiveModel = !useProxy && wantsWorkersAi ? DEFAULT_GEMINI_MODEL : resolvedModel;
+  const endpoint = useProxy ? proxyUrl : getGeminiEndpoint(effectiveModel);
+  const payload = useProxy ? { ...body, model: effectiveModel } : body;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (trimmedKey) {
+  if (!useProxy && trimmedKey) {
     headers['x-goog-api-key'] = trimmedKey;
   }
 
@@ -269,8 +325,8 @@ async function callGemini(
     const errText = await res.text().catch(() => '');
     throw new Error(
       res.status === 400 || res.status === 401 || res.status === 403
-        ? 'Gemini rejected the request credentials. Check the API key saved in Profile settings.'
-        : `Gemini request failed (${res.status})${errText ? `: ${errText.slice(0, 100)}` : ''}`
+        ? 'AI credentials were rejected. Check your API key or Worker settings in Profile.'
+        : `AI request failed (${res.status})${errText ? `: ${errText.slice(0, 100)}` : ''}`
     );
   }
 
@@ -278,7 +334,7 @@ async function callGemini(
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!reply) throw new Error('Gemini returned an empty response.');
+  if (!reply) throw new Error('AI returned an empty response.');
   return reply;
 }
 
@@ -324,10 +380,11 @@ async function compactChatMemoryWithGemini(
   apiKey: string | undefined,
   model: string | undefined,
   prevSummary: string,
-  droppedMessages: AiChatMessage[]
+  droppedMessages: AiChatMessage[],
+  customProxyUrl?: string
 ): Promise<string> {
   const fallback = compactChatMemoryLocally(prevSummary, droppedMessages);
-  if (!isGeminiAvailable(apiKey) || droppedMessages.length === 0) {
+  if (!isGeminiAvailable(apiKey, customProxyUrl) || droppedMessages.length === 0) {
     return fallback;
   }
   const transcript = droppedMessages
@@ -337,6 +394,7 @@ async function compactChatMemoryWithGemini(
     const summary = await callGemini(
       apiKey,
       {
+        skipGuard: true,
         system_instruction: {
           parts: [
             {
@@ -354,7 +412,8 @@ async function compactChatMemoryWithGemini(
           },
         ],
       },
-      model
+      model,
+      customProxyUrl
     );
     const cleaned = stripMarkdownForDisplay(summary).replace(/\s+/g, ' ').trim();
     return cleaned ? cleaned.slice(0, 750) : fallback;
@@ -366,7 +425,7 @@ async function compactChatMemoryWithGemini(
 export async function appendAndCompactAiMemory(
   current: AiChatMemoryState,
   addedMessages: AiChatMessage[],
-  opts?: { apiKey?: string; model?: string; forceGemini?: boolean }
+  opts?: { apiKey?: string; model?: string; proxyUrl?: string; forceGemini?: boolean }
 ): Promise<AiChatMemoryState> {
   const merged = [...current.messages, ...addedMessages];
   if (merged.length <= AI_MEMORY_COMPACT_TRIGGER) {
@@ -386,7 +445,8 @@ export async function appendAndCompactAiMemory(
           opts?.apiKey,
           opts?.model,
           current.compactedSummary,
-          toCompact
+          toCompact,
+          opts?.proxyUrl
         );
 
   return {
@@ -405,6 +465,11 @@ export async function askGeminiCoach(
   settings: UserSettings,
   memory?: AiChatMemoryState
 ): Promise<string> {
+  const guardrail = assessAiInputGuardrail(question);
+  if (guardrail.status === 'crisis' && guardrail.directReply) {
+    return guardrail.directReply;
+  }
+
   const context = buildDeidentifiedCycleContext(prediction, logs, settings);
   const systemPrompt = [
     'You are Kuhu, a kind, scientifically grounded women’s cycle companion.',
@@ -446,9 +511,19 @@ export async function askGeminiCoach(
         },
       ],
     },
-    settings.geminiModel
+    settings.geminiModel,
+    settings.aiProxyUrl
   );
-  return stripMarkdownForDisplay(raw);
+  const cleaned = stripMarkdownForDisplay(raw);
+  if (
+    guardrail.status === 'medical_red_flag' &&
+    guardrail.urgentNotice &&
+    !cleaned.toLowerCase().includes('urgent care') &&
+    !cleaned.toLowerCase().includes('medical evaluation')
+  ) {
+    return `${guardrail.urgentNotice}\n\n${cleaned}`;
+  }
+  return cleaned;
 }
 
 const DAILY_TIP_CACHE_KEY = 'kuhu_daily_ai_tip_v1';
@@ -460,7 +535,7 @@ export async function getDailyGeminiTip(
   settings: UserSettings,
   todayDateKey: string
 ): Promise<string | null> {
-  if (!isGeminiAvailable(apiKey)) return null;
+  if (!isGeminiAvailable(apiKey, settings.aiProxyUrl)) return null;
   const activeModel = resolveGeminiModel(settings.geminiModel);
   const cacheSig = `${todayDateKey}:${prediction.currentPhase ?? 'none'}:${prediction.currentCycleDay ?? 'x'}:${logs.length}:${settings.copyTone}:${activeModel}`;
 
@@ -481,6 +556,7 @@ export async function getDailyGeminiTip(
     const tip = await callGemini(
       apiKey,
       {
+        skipGuard: true,
         system_instruction: {
           parts: [
             {
@@ -490,7 +566,8 @@ export async function getDailyGeminiTip(
         },
         contents: [{ parts: [{ text: context }] }],
       },
-      activeModel
+      activeModel,
+      settings.aiProxyUrl
     );
     const clean = stripMarkdownForDisplay(tip)
       .replace(/\s+/g, ' ')
@@ -512,7 +589,8 @@ export async function parseCheckinWithGemini(
   apiKey: string | undefined,
   text: string,
   base: DailyLog,
-  model?: string
+  model?: string,
+  customProxyUrl?: string
 ): Promise<DailyLog> {
   const prompt = `Extract structured daily cycle log fields from this note into strict JSON matching:
 {
@@ -536,9 +614,11 @@ Note: "${text.trim()}"`;
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json' },
       },
-      model
+      model,
+      customProxyUrl
     );
-    const parsed = JSON.parse(raw) as Partial<{
+    const jsonText = raw.match(/\{[\s\S]*\}/)?.[0] ?? raw;
+    const parsed = JSON.parse(jsonText) as Partial<{
       flow: FlowIntensity;
       symptoms: string[];
       moods: string[];
@@ -680,9 +760,15 @@ export async function askCareAi(
   question: string,
   snapshot: CareSnapshot,
   selectedLog?: CareSanitizedLog,
-  model?: string
+  model?: string,
+  customProxyUrl?: string
 ): Promise<{ reply: string; mode: 'gemini' | 'offline' }> {
-  if (!isGeminiAvailable(apiKey)) {
+  const guardrail = assessAiInputGuardrail(question);
+  if (guardrail.status === 'crisis' && guardrail.directReply) {
+    return { reply: guardrail.directReply, mode: 'offline' };
+  }
+
+  if (!isGeminiAvailable(apiKey, customProxyUrl)) {
     return {
       reply: answerCareAiOffline(question, snapshot, selectedLog),
       mode: 'offline',
@@ -711,9 +797,17 @@ export async function askCareAi(
           },
         ],
       },
-      model
+      model,
+      customProxyUrl
     );
-    return { reply: stripMarkdownForDisplay(reply), mode: 'gemini' };
+    const cleaned = stripMarkdownForDisplay(reply);
+    return {
+      reply:
+        guardrail.status === 'medical_red_flag' && guardrail.urgentNotice
+          ? `${guardrail.urgentNotice}\n\n${cleaned}`
+          : cleaned,
+      mode: 'gemini',
+    };
   } catch {
     return {
       reply: answerCareAiOffline(question, snapshot, selectedLog),

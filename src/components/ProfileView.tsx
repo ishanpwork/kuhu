@@ -103,6 +103,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pinDraft, setPinDraft] = useState('');
   const [aiKeyDraft, setAiKeyDraft] = useState(settings.geminiApiKey ?? '');
+  const [aiProxyDraft, setAiProxyDraft] = useState(settings.aiProxyUrl ?? '');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<SectionKey | null>(null);
   const [showBridgeGuide, setShowBridgeGuide] = useState(false);
@@ -605,7 +606,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {openSection === 'ai' && (
           <div className="accordion-body">
             <p className="section-sub" style={{ marginBottom: 10 }}>
-              {'Kuhu AI is optional and needs your own free key from Google AI Studio. Without a key the app still works fully: tracking, predictions, imports and the offline check-in parser all run on your device. The key and chat memory stay only in this browser and are left out of exported backups. Prompts send only anonymous cycle phase and symptoms.'}
+              {'Use free open-source Llama 4 + Llama Guard 3 via a Cloudflare Worker, or bring your own free Gemini key from Google AI Studio. Keys and chat memory stay strictly in this browser (and are omitted from backups); prompts send only anonymous cycle phase and symptoms.'}
             </p>
             <div style={{ marginBottom: 12 }}>
               <span
@@ -617,19 +618,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   marginBottom: 6,
                 }}
               >
-                Gemini model
+                AI model
               </span>
               <div className="chip-group">
                 {GEMINI_MODEL_OPTIONS.map((opt) => {
                   const selected = resolveGeminiModel(settings.geminiModel) === opt.id;
+                  const needsProxy =
+                    opt.provider === 'workers-ai' && !getGeminiProxyUrl(settings.aiProxyUrl);
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       className={`chip ${selected ? 'active fertile' : ''}`}
+                      disabled={needsProxy}
+                      title={needsProxy ? 'Connect a Cloudflare Worker URL below to run Workers AI' : opt.desc}
                       onClick={() => {
                         onUpdateSettings({ ...settings, geminiModel: opt.id });
-                        setStatusMsg(`Gemini model set to ${opt.label}.`);
+                        setStatusMsg(`AI model set to ${opt.label}.`);
                       }}
                     >
                       {opt.label}
@@ -645,8 +650,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 }
               </p>
             </div>
+            <label className="field-label" htmlFor="worker-proxy-url">
+              Cloudflare Workers AI URL (free Llama 4 + Llama Guard 3)
+            </label>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <input
+                id="worker-proxy-url"
+                type="url"
+                placeholder="https://kuhu-ai-proxy.example.workers.dev"
+                className="text-input"
+                value={aiProxyDraft}
+                onChange={(e) => setAiProxyDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const cleanUrl = aiProxyDraft.trim() || undefined;
+                  onUpdateSettings({
+                    ...settings,
+                    aiProxyUrl: cleanUrl,
+                    geminiModel: cleanUrl && !settings.geminiApiKey ? 'llama-4-scout' : settings.geminiModel,
+                  });
+                  setStatusMsg(
+                    cleanUrl
+                      ? 'Workers AI URL saved locally (Llama 4 + Llama Guard 3 ready).'
+                      : 'Custom Worker URL cleared.'
+                  );
+                }}
+              >
+                Save
+              </button>
+            </div>
+            <label className="field-label" htmlFor="gemini-byok-key">
+              Optional Gemini API key (Google AI Studio)
+            </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
+                id="gemini-byok-key"
                 type="password"
                 placeholder="AIza..."
                 className="text-input"

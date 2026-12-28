@@ -3,6 +3,8 @@ import { Brain, Check, Send, Trash2, X } from 'lucide-react';
 import {
   appendAndCompactAiMemory,
   askGeminiCoach,
+  assessAiInputGuardrail,
+  getGeminiProxyUrl,
   isGeminiAvailable,
   parseCheckinWithGemini,
   parseNaturalCheckinOffline,
@@ -81,8 +83,12 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
   onOpenProfile,
   onClose,
 }) => {
-  const aiReady = isGeminiAvailable(settings.geminiApiKey);
+  const proxyUrl = getGeminiProxyUrl(settings.aiProxyUrl);
+  const aiReady = isGeminiAvailable(settings.geminiApiKey, settings.aiProxyUrl);
   const activeModel = resolveGeminiModel(settings.geminiModel);
+  const visibleModels = GEMINI_MODEL_OPTIONS.filter((opt) =>
+    opt.provider === 'workers-ai' ? Boolean(proxyUrl) : Boolean(settings.geminiApiKey?.trim() || proxyUrl)
+  );
   const [query, setQuery] = useState('');
   const [memory, setMemory] = useState<AiChatMemoryState>(() => createEmptyAiChatMemory());
   const [showMemory, setShowMemory] = useState(false);
@@ -114,6 +120,7 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
     const nextMemory = await appendAndCompactAiMemory(memory, additions, {
       apiKey: settings.geminiApiKey,
       model: activeModel,
+      proxyUrl: settings.aiProxyUrl,
     });
     setMemory(nextMemory);
     await saveAiChatMemory(nextMemory);
@@ -122,6 +129,15 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
   const handleSubmit = async (promptText?: string) => {
     const raw = (promptText ?? query).trim();
     if (!raw || busy) return;
+
+    const guardrail = assessAiInputGuardrail(raw);
+    if (guardrail.status === 'crisis' && guardrail.directReply) {
+      setError(null);
+      setParsedPreview(null);
+      await recordTurn(raw, guardrail.directReply);
+      setQuery('');
+      return;
+    }
 
     const base = initialLog ?? createEmptyLog(dateKey);
     const offlineParsed = parseNaturalCheckinOffline(raw, base);
@@ -148,19 +164,29 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
           await recordTurn(raw, reply);
           setQuery('');
         } else if (hasExtractedLogSignals(offlineParsed, base)) {
+          const prefix = guardrail.urgentNotice ? `${guardrail.urgentNotice}\n\n` : '';
           await recordTurn(
             raw,
-            `Spotted check-in details for ${dateKey} below. Tap Save to today to add them, or add a Gemini key in Profile for conversational answers.`
+            `${prefix}Spotted check-in details for ${dateKey} below. Tap Save to today to add them, or connect Workers AI / Gemini in Profile for full Q&A.`
           );
           setQuery('');
+        } else if (guardrail.urgentNotice) {
+          await recordTurn(raw, guardrail.urgentNotice);
+          setQuery('');
         } else {
-          setError('Add a free Gemini key in Profile → Kuhu AI for Q&A, or type symptoms/vitals to log offline.');
+          setError('Connect a free Cloudflare Worker URL or add a Gemini key in Profile → Kuhu AI for Q&A, or type symptoms/vitals to log offline.');
         }
         return;
       }
 
       const parsed = aiReady
-        ? await parseCheckinWithGemini(settings.geminiApiKey, raw, base, activeModel)
+        ? await parseCheckinWithGemini(
+            settings.geminiApiKey,
+            raw,
+            base,
+            activeModel,
+            settings.aiProxyUrl
+          )
         : offlineParsed;
 
       if (hasExtractedLogSignals(parsed, base)) {
@@ -288,8 +314,8 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
                 flexWrap: 'wrap',
               }}
             >
-              <div className="chip-group" role="group" aria-label="Gemini model">
-                {GEMINI_MODEL_OPTIONS.map((opt) => (
+              <div className="chip-group" role="group" aria-label="AI model">
+                {visibleModels.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"

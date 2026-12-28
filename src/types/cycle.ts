@@ -90,25 +90,43 @@ export interface TodayLayoutConfig {
 export type GeminiModelId =
   | 'gemini-flash-lite-latest'
   | 'gemini-flash-latest'
-  | 'gemini-pro-latest';
+  | 'gemini-pro-latest'
+  | 'llama-4-scout'
+  | 'llama-3.3-70b';
 
 export const GEMINI_MODEL_OPTIONS: {
   id: GeminiModelId;
+  provider: 'gemini' | 'workers-ai';
   label: string;
   desc: string;
 }[] = [
   {
+    id: 'llama-4-scout',
+    provider: 'workers-ai',
+    label: 'Llama 4 Scout',
+    desc: 'Free open-source · Llama Guard 3',
+  },
+  {
+    id: 'llama-3.3-70b',
+    provider: 'workers-ai',
+    label: 'Llama 3.3 70B',
+    desc: 'Deep open-source · Llama Guard 3',
+  },
+  {
     id: 'gemini-flash-lite-latest',
+    provider: 'gemini',
     label: 'Flash Lite',
-    desc: 'Fastest & lightest (default)',
+    desc: 'Fastest & lightest (Gemini)',
   },
   {
     id: 'gemini-flash-latest',
+    provider: 'gemini',
     label: 'Flash',
     desc: 'Balanced speed & reasoning',
   },
   {
     id: 'gemini-pro-latest',
+    provider: 'gemini',
     label: 'Pro',
     desc: 'Deepest analysis',
   },
@@ -148,6 +166,7 @@ export interface UserSettings {
   pinSalt?: string;
   geminiApiKey?: string; // optional BYOK key kept strictly on-device in IndexedDB
   geminiModel?: GeminiModelId;
+  aiProxyUrl?: string; // optional Cloudflare Worker URL for free Workers AI + Llama Guard 3
   lastBackupAt?: string; // ISO timestamp of last manual iCloud/Files backup
   backupSnoozedUntil?: string; // ISO timestamp if user tapped Later
   onboardingCompleted: boolean;

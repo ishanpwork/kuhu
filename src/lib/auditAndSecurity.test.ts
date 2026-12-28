@@ -14,10 +14,12 @@ import {
   parseIncomingShortcutUrl,
 } from './appleHealthBridge';
 import {
+  appendAndCompactAiMemory,
+  assessAiInputGuardrail,
   buildDeidentifiedCycleContext,
   getGeminiProxyUrl,
   isGeminiAvailable,
-  appendAndCompactAiMemory,
+  isWorkersAiModel,
   parseNaturalCheckinOffline,
   resolveGeminiModel,
   stripMarkdownForDisplay,
@@ -524,6 +526,8 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
     const workerSrc = fsMod.readFileSync(new URL('../../worker/src/index.ts', import.meta.url), 'utf8');
     expect(workerSrc).not.toContain('gemini-2.5-flash');
     expect(workerSrc).toContain('gemini-flash-lite-latest');
+    expect(workerSrc).toContain('@cf/meta/llama-4-scout-17b-16e-instruct');
+    expect(workerSrc).toContain('@cf/meta/llama-guard-3-8b');
 
     const onboardingHtml = renderToStaticMarkup(
       React.createElement(OnboardingFlow, {
@@ -590,5 +594,35 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
     expect(aiWithKeyHtml).toContain('Flash');
     expect(aiWithKeyHtml).toContain('Pro');
     expect(aiWithKeyHtml).toContain('Running chat with on-device memory');
+
+    // Open-source Workers AI models + Llama Guard 3 & deterministic clinical guardrails
+    expect(resolveGeminiModel('llama-4-scout')).toBe('llama-4-scout');
+    expect(resolveGeminiModel('llama-3.3-70b')).toBe('llama-3.3-70b');
+    expect(isWorkersAiModel('llama-4-scout')).toBe(true);
+    expect(isWorkersAiModel('gemini-flash-lite-latest')).toBe(false);
+
+    expect(assessAiInputGuardrail('Why am I bloated on day 15?').status).toBe('ok');
+    expect(assessAiInputGuardrail('Soaking a pad every hour and feeling faint').status).toBe(
+      'medical_red_flag'
+    );
+    expect(assessAiInputGuardrail('I feel like I might hurt myself').status).toBe('crisis');
+
+    const aiWithWorkerHtml = renderToStaticMarkup(
+      React.createElement(KuhuAiModal, {
+        dateKey: '2026-04-01',
+        logs,
+        prediction: pred,
+        settings: {
+          ...DEFAULT_SETTINGS,
+          aiProxyUrl: 'https://worker.example.workers.dev',
+          geminiModel: 'llama-4-scout',
+        },
+        onSaveLog: async () => {},
+        onUpdateSettings: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(aiWithWorkerHtml).toContain('Llama 4 Scout');
+    expect(aiWithWorkerHtml).toContain('Llama 3.3 70B');
   });
 });

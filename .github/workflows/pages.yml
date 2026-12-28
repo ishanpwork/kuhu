@@ -29,7 +29,7 @@ jobs:
         run: |
           npm ci
           npm test
-          npm run build
+          VITE_GEMINI_PROXY_URL=https://kuhu-ai-proxy.ishanpwork.workers.dev npm run build
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
