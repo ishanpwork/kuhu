@@ -18,6 +18,7 @@ import {
   getGeminiProxyUrl,
   isGeminiAvailable,
   parseNaturalCheckinOffline,
+  stripMarkdownForDisplay,
 } from './geminiAi';
 import { parseCycleExportText } from './cycleImport';
 import { buildDaySummary, computePrediction } from './predictions';
@@ -336,6 +337,16 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
     });
     expect(ctx).not.toContain('SecretTestName');
     expect(ctx).toContain('Current phase:');
+
+    const cleaned = stripMarkdownForDisplay(
+      '### Today\n**Warm tea** helps with *cramps*.\n- Sip ginger tea\n* Rest gently\n`1.5 L` water'
+    );
+    expect(cleaned).not.toContain('*');
+    expect(cleaned).not.toContain('#');
+    expect(cleaned).not.toContain('`');
+    expect(cleaned).toContain('• Sip ginger tea');
+    expect(cleaned).toContain('• Rest gently');
+    expect(cleaned).toContain('Warm tea helps with cramps.');
   });
 
   it('merges late cycle JSON imports cleanly without overwriting existing Kuhu days or PIN/key settings', () => {

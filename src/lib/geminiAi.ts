@@ -258,6 +258,30 @@ async function callGemini(apiKey: string | undefined, body: Record<string, unkno
   return reply;
 }
 
+/**
+ * Converts Markdown-formatted AI text into clean plain text with soft bullet dots
+ * so raw *, **, -, #, or backticks never appear in the UI.
+ */
+export function stripMarkdownForDisplay(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
+    .replace(/```/g, '')
+    .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '• ')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/~~(.+?)~~/g, '$1')
+    .replace(/(^|[^\w*])\*([^*\n]+)\*([^\w*]|$)/g, '$1$2$3')
+    .replace(/(^|[^\w_])_([^_\n]+)_([^\w_]|$)/g, '$1$2$3')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export async function askGeminiCoach(
   apiKey: string | undefined,
   question: string,
@@ -269,11 +293,11 @@ export async function askGeminiCoach(
   const systemPrompt = [
     'You are Kuhu, a kind, scientifically grounded women’s cycle companion.',
     voiceInstruction(settings.copyTone),
-    'Keep answers under 120 words, structured cleanly in plain text or short bullets.',
+    'Keep answers under 120 words in plain conversational text only—never use Markdown syntax like **, *, -, #, or backticks.',
     'Never diagnose medical conditions; remind the user to check with a clinician for severe pain or persistent irregularity.',
   ].join(' ');
 
-  return callGemini(apiKey, {
+  const raw = await callGemini(apiKey, {
     system_instruction: { parts: [{ text: systemPrompt }] },
     contents: [
       {
@@ -285,6 +309,7 @@ export async function askGeminiCoach(
       },
     ],
   });
+  return stripMarkdownForDisplay(raw);
 }
 
 const DAILY_TIP_CACHE_KEY = 'kuhu_daily_ai_tip_v1';
@@ -323,7 +348,10 @@ export async function getDailyGeminiTip(
       },
       contents: [{ parts: [{ text: context }] }],
     });
-    const clean = tip.replace(/\s+/g, ' ').replace(/^["']|["']$/g, '').trim();
+    const clean = stripMarkdownForDisplay(tip)
+      .replace(/\s+/g, ' ')
+      .replace(/^["']|["']$/g, '')
+      .trim();
     if (!clean) return null;
     try {
       localStorage.setItem(DAILY_TIP_CACHE_KEY, JSON.stringify({ sig: cacheSig, tip: clean }));
