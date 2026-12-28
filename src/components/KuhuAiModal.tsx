@@ -1,13 +1,28 @@
-import React, { useState } from 'react';
-import { Check, Send, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Brain, Check, Send, Trash2, X } from 'lucide-react';
 import {
+  appendAndCompactAiMemory,
   askGeminiCoach,
   isGeminiAvailable,
   parseCheckinWithGemini,
   parseNaturalCheckinOffline,
+  resolveGeminiModel,
 } from '../lib/geminiAi';
-import { createEmptyLog } from '../lib/storage';
-import type { CyclePrediction, DailyLog, UserSettings } from '../types/cycle';
+import {
+  clearAiChatMemory,
+  createEmptyAiChatMemory,
+  createEmptyLog,
+  loadAiChatMemory,
+  saveAiChatMemory,
+} from '../lib/storage';
+import {
+  GEMINI_MODEL_OPTIONS,
+  type AiChatMemoryState,
+  type AiChatMessage,
+  type CyclePrediction,
+  type DailyLog,
+  type UserSettings,
+} from '../types/cycle';
 import { MascotCompanion } from './MascotCompanion';
 
 interface KuhuAiModalProps {
@@ -16,6 +31,7 @@ interface KuhuAiModalProps {
   logs: DailyLog[];
   prediction: CyclePrediction;
   settings: UserSettings;
+  onUpdateSettings?: (next: UserSettings) => void;
   onSaveLog: (log: DailyLog) => Promise<void>;
   onOpenProfile?: () => void;
   onClose: () => void;
@@ -50,22 +66,58 @@ function hasExtractedLogSignals(parsed: DailyLog, base: DailyLog): boolean {
   );
 }
 
+function makeMessageId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
   dateKey,
   initialLog,
   logs,
   prediction,
   settings,
+  onUpdateSettings,
   onSaveLog,
   onOpenProfile,
   onClose,
 }) => {
   const aiReady = isGeminiAvailable(settings.geminiApiKey);
+  const activeModel = resolveGeminiModel(settings.geminiModel);
   const [query, setQuery] = useState('');
-  const [answer, setAnswer] = useState<string | null>(null);
+  const [memory, setMemory] = useState<AiChatMemoryState>(() => createEmptyAiChatMemory());
+  const [showMemory, setShowMemory] = useState(false);
   const [parsedPreview, setParsedPreview] = useState<DailyLog | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void loadAiChatMemory().then((loaded) => {
+      if (active) setMemory(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [memory.messages.length, parsedPreview, busy]);
+
+  const recordTurn = async (userText: string, assistantText: string) => {
+    const now = new Date().toISOString();
+    const additions: AiChatMessage[] = [
+      { id: makeMessageId('u'), role: 'user', text: userText, createdAt: now },
+      { id: makeMessageId('a'), role: 'assistant', text: assistantText, createdAt: now },
+    ];
+    const nextMemory = await appendAndCompactAiMemory(memory, additions, {
+      apiKey: settings.geminiApiKey,
+      model: activeModel,
+    });
+    setMemory(nextMemory);
+    await saveAiChatMemory(nextMemory);
+  };
 
   const handleSubmit = async (promptText?: string) => {
     const raw = (promptText ?? query).trim();
@@ -77,7 +129,6 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
 
     setBusy(true);
     setError(null);
-    setAnswer(null);
     setParsedPreview(null);
 
     try {
@@ -86,25 +137,54 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
           setParsedPreview(offlineParsed);
         }
         if (aiReady) {
-          const reply = await askGeminiCoach(settings.geminiApiKey, raw, prediction, logs, settings);
-          setAnswer(reply);
-        } else if (!hasExtractedLogSignals(offlineParsed, base)) {
+          const reply = await askGeminiCoach(
+            settings.geminiApiKey,
+            raw,
+            prediction,
+            logs,
+            settings,
+            memory
+          );
+          await recordTurn(raw, reply);
+          setQuery('');
+        } else if (hasExtractedLogSignals(offlineParsed, base)) {
+          await recordTurn(
+            raw,
+            `Spotted check-in details for ${dateKey} below. Tap Save to today to add them, or add a Gemini key in Profile for conversational answers.`
+          );
+          setQuery('');
+        } else {
           setError('Add a free Gemini key in Profile → Kuhu AI for Q&A, or type symptoms/vitals to log offline.');
         }
         return;
       }
 
       const parsed = aiReady
-        ? await parseCheckinWithGemini(settings.geminiApiKey, raw, base)
+        ? await parseCheckinWithGemini(settings.geminiApiKey, raw, base, activeModel)
         : offlineParsed;
 
       if (hasExtractedLogSignals(parsed, base)) {
         setParsedPreview(parsed);
+        await recordTurn(
+          raw,
+          `Ready to save what you shared for ${dateKey}. Tap Save to today below whenever it looks right.`
+        );
+        setQuery('');
       } else if (aiReady) {
-        const reply = await askGeminiCoach(settings.geminiApiKey, raw, prediction, logs, settings);
-        setAnswer(reply);
+        const reply = await askGeminiCoach(
+          settings.geminiApiKey,
+          raw,
+          prediction,
+          logs,
+          settings,
+          memory
+        );
+        await recordTurn(raw, reply);
+        setQuery('');
       } else {
         setParsedPreview(parsed);
+        await recordTurn(raw, `Prepared a note check-in for ${dateKey} below.`);
+        setQuery('');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reach Gemini right now.');
@@ -116,8 +196,32 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
   const handleApplyParsed = async () => {
     if (!parsedPreview) return;
     await onSaveLog(parsedPreview);
-    onClose();
+    const savedMsg: AiChatMessage = {
+      id: makeMessageId('s'),
+      role: 'assistant',
+      text: `Saved your log for ${dateKey}.`,
+      createdAt: new Date().toISOString(),
+      savedLogDate: dateKey,
+    };
+    const nextMemory = await appendAndCompactAiMemory(memory, [savedMsg], {
+      apiKey: settings.geminiApiKey,
+      model: activeModel,
+      forceGemini: false,
+    });
+    setMemory(nextMemory);
+    await saveAiChatMemory(nextMemory);
+    setParsedPreview(null);
   };
+
+  const handleClearMemory = async () => {
+    await clearAiChatMemory();
+    setMemory(createEmptyAiChatMemory());
+    setShowMemory(false);
+    setParsedPreview(null);
+    setError(null);
+  };
+
+  const hasThread = memory.messages.length > 0 || Boolean(memory.compactedSummary);
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Ask Kuhu AI">
@@ -131,14 +235,27 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
               </h2>
               <p className="section-sub">
                 {aiReady
-                  ? 'Ask anything or type how you feel to log'
+                  ? 'Running chat with on-device memory'
                   : 'Type how you feel to quick-log offline'}
               </p>
             </div>
           </div>
-          <button type="button" className="cal-nav-btn" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {hasThread && (
+              <button
+                type="button"
+                className="cal-nav-btn"
+                onClick={() => void handleClearMemory()}
+                aria-label="Clear chat memory"
+                title="Clear chat & memory"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
+            <button type="button" className="cal-nav-btn" onClick={onClose} aria-label="Close">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="sheet-body">
@@ -158,6 +275,87 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
               >
                 Profile
               </button>
+            </div>
+          )}
+
+          {aiReady && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div className="chip-group" role="group" aria-label="Gemini model">
+                {GEMINI_MODEL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`chip ${activeModel === opt.id ? 'active fertile' : ''}`}
+                    disabled={!onUpdateSettings}
+                    onClick={() => onUpdateSettings?.({ ...settings, geminiModel: opt.id })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {memory.compactedSummary && (
+                <button
+                  type="button"
+                  className={`chip ${showMemory ? 'active' : ''}`}
+                  onClick={() => setShowMemory((v) => !v)}
+                >
+                  <Brain size={13} style={{ marginRight: 4 }} />
+                  Memory ({memory.compactedTurnCount})
+                </button>
+              )}
+            </div>
+          )}
+
+          {showMemory && memory.compactedSummary && (
+            <div className="bridge-guide-box" style={{ fontSize: '0.82rem' }}>
+              <strong>On-device compacted memory ({memory.compactedTurnCount} older turns):</strong>
+              <p style={{ margin: '6px 0 0', whiteSpace: 'pre-line', color: 'var(--ink-secondary)' }}>
+                {memory.compactedSummary}
+              </p>
+            </div>
+          )}
+
+          {memory.messages.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                maxHeight: 230,
+                overflowY: 'auto',
+                paddingRight: 2,
+              }}
+            >
+              {memory.messages.map((msg) => {
+                const isUser = msg.role === 'user';
+                return (
+                  <div
+                    key={msg.id}
+                    className="bridge-guide-box"
+                    style={{
+                      alignSelf: isUser ? 'flex-end' : 'flex-start',
+                      maxWidth: '90%',
+                      background: isUser ? 'var(--accent-fertile-soft, rgba(124, 152, 133, 0.14))' : undefined,
+                      color: 'var(--ink-primary)',
+                      whiteSpace: 'pre-line',
+                    }}
+                  >
+                    <strong style={{ display: 'block', fontSize: '0.74rem', color: 'var(--ink-secondary)', marginBottom: 2 }}>
+                      {isUser ? 'You' : 'Kuhu'}
+                    </strong>
+                    {msg.text}
+                  </div>
+                );
+              })}
+              <div ref={threadEndRef} />
             </div>
           )}
 
@@ -202,12 +400,6 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
               <Send size={16} />
             </button>
           </div>
-
-          {answer && (
-            <div className="bridge-guide-box" style={{ color: 'var(--ink-primary)', whiteSpace: 'pre-line' }}>
-              {answer}
-            </div>
-          )}
 
           {parsedPreview && (
             <div className="bridge-guide-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

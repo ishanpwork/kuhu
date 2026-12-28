@@ -17,7 +17,9 @@ import {
   buildDeidentifiedCycleContext,
   getGeminiProxyUrl,
   isGeminiAvailable,
+  appendAndCompactAiMemory,
   parseNaturalCheckinOffline,
+  resolveGeminiModel,
   stripMarkdownForDisplay,
 } from './geminiAi';
 import { parseCycleExportText } from './cycleImport';
@@ -25,10 +27,12 @@ import { buildDaySummary, computePrediction } from './predictions';
 import {
   buildCalendarIcs,
   buildDemoLogs,
+  createEmptyAiChatMemory,
   createEmptyLog,
   DEFAULT_SETTINGS,
   hashPin,
   isLogEmpty,
+  loadAiChatMemory,
   mergeImportedBackup,
   needsWeeklyBackup,
 } from './storage';
@@ -530,5 +534,61 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
       })
     );
     expect(onboardingHtml).toContain('Preview with sample data');
+  });
+
+  it('supports Gemini model selection and self-compacting on-device AI chat memory', async () => {
+    expect(resolveGeminiModel(undefined)).toBe('gemini-flash-lite-latest');
+    expect(resolveGeminiModel('gemini-pro-latest')).toBe('gemini-pro-latest');
+    expect(resolveGeminiModel('gemini-flash-latest')).toBe('gemini-flash-latest');
+    expect(resolveGeminiModel('invalid-model')).toBe('gemini-flash-lite-latest');
+
+    const ssrMemory = await loadAiChatMemory();
+    expect(ssrMemory.messages).toEqual([]);
+    expect(ssrMemory.compactedTurnCount).toBe(0);
+
+    let mem = createEmptyAiChatMemory();
+    const initialBatch = Array.from({ length: 10 }, (_, idx) => ({
+      id: `m-${idx}`,
+      role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      text: `Turn ${idx} symptom and cycle insight message`,
+      createdAt: '2026-04-01T10:00:00Z',
+    }));
+
+    mem = await appendAndCompactAiMemory(mem, initialBatch, { forceGemini: false });
+    expect(mem.messages.length).toBe(6);
+    expect(mem.compactedTurnCount).toBe(4);
+    expect(mem.compactedSummary).toContain('Turn 0 symptom');
+    expect(mem.messages[0]?.id).toBe('m-4');
+    expect(mem.messages[5]?.id).toBe('m-9');
+
+    mem = await appendAndCompactAiMemory(
+      mem,
+      [
+        { id: 'm-10', role: 'user', text: 'Follow-up question 10', createdAt: '2026-04-01T10:05:00Z' },
+        { id: 'm-11', role: 'assistant', text: 'Plain text reply 11', createdAt: '2026-04-01T10:05:05Z' },
+        { id: 'm-12', role: 'user', text: 'Follow-up question 12', createdAt: '2026-04-01T10:06:00Z' },
+      ],
+      { forceGemini: false }
+    );
+    expect(mem.messages.length).toBe(6);
+    expect(mem.compactedTurnCount).toBe(7);
+
+    const logs = buildDemoLogs();
+    const pred = computePrediction(logs, DEFAULT_SETTINGS);
+    const aiWithKeyHtml = renderToStaticMarkup(
+      React.createElement(KuhuAiModal, {
+        dateKey: '2026-04-01',
+        logs,
+        prediction: pred,
+        settings: { ...DEFAULT_SETTINGS, geminiApiKey: 'AIza-test-demo', geminiModel: 'gemini-pro-latest' },
+        onSaveLog: async () => {},
+        onUpdateSettings: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(aiWithKeyHtml).toContain('Flash Lite');
+    expect(aiWithKeyHtml).toContain('Flash');
+    expect(aiWithKeyHtml).toContain('Pro');
+    expect(aiWithKeyHtml).toContain('Running chat with on-device memory');
   });
 });

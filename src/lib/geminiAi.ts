@@ -1,19 +1,37 @@
 import {
   ACTIVITY_OPTIONS,
+  GEMINI_MODEL_OPTIONS,
   MOOD_OPTIONS,
   SYMPTOM_OPTIONS,
   TRIGGER_OPTIONS,
+  type AiChatMemoryState,
+  type AiChatMessage,
   type CopyTone,
   type CyclePrediction,
   type DailyLog,
   type FlowIntensity,
+  type GeminiModelId,
   type OvulationTestResult,
   type UserSettings,
 } from '../types/cycle';
 import type { CareSanitizedLog, CareSnapshot } from './careCircle';
 
-const GEMINI_MODEL = 'gemini-flash-lite-latest';
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+export const DEFAULT_GEMINI_MODEL: GeminiModelId = 'gemini-flash-lite-latest';
+export const AI_MEMORY_RECENT_WINDOW = 6;
+export const AI_MEMORY_COMPACT_TRIGGER = 8;
+
+const VALID_GEMINI_MODELS = new Set<string>(GEMINI_MODEL_OPTIONS.map((m) => m.id));
+
+export function resolveGeminiModel(model?: string): GeminiModelId {
+  if (model && VALID_GEMINI_MODELS.has(model)) {
+    return model as GeminiModelId;
+  }
+  return DEFAULT_GEMINI_MODEL;
+}
+
+export function getGeminiEndpoint(model?: string): string {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${resolveGeminiModel(model)}:generateContent`;
+}
 
 /**
  * Optional self-hosted proxy, set with VITE_GEMINI_PROXY_URL at build time.
@@ -220,14 +238,20 @@ function voiceInstruction(tone: CopyTone): string {
   return 'Be warm, bright, grounded, and concisely practical.';
 }
 
-async function callGemini(apiKey: string | undefined, body: Record<string, unknown>): Promise<string> {
+async function callGemini(
+  apiKey: string | undefined,
+  body: Record<string, unknown>,
+  model?: string
+): Promise<string> {
   const trimmedKey = apiKey?.trim();
   const proxyUrl = getGeminiProxyUrl();
   if (!trimmedKey && !proxyUrl) {
     throw new Error('Add your own Gemini API key in Profile settings to use Kuhu AI.');
   }
 
-  const endpoint = trimmedKey ? GEMINI_ENDPOINT : proxyUrl;
+  const resolvedModel = resolveGeminiModel(model);
+  const endpoint = trimmedKey ? getGeminiEndpoint(resolvedModel) : proxyUrl;
+  const payload = trimmedKey ? body : { ...body, model: resolvedModel };
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -238,7 +262,7 @@ async function callGemini(apiKey: string | undefined, body: Record<string, unkno
   const res = await fetch(endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -282,33 +306,148 @@ export function stripMarkdownForDisplay(raw: string): string {
     .trim();
 }
 
+export function compactChatMemoryLocally(
+  prevSummary: string,
+  droppedMessages: AiChatMessage[]
+): string {
+  const snippets = droppedMessages.map((msg) => {
+    const clean = stripMarkdownForDisplay(msg.text).replace(/\s+/g, ' ').trim();
+    const clipped = clean.length > 110 ? `${clean.slice(0, 107)}...` : clean;
+    return `${msg.role === 'user' ? 'User' : 'Kuhu'}: ${clipped}`;
+  });
+  const combined = [prevSummary.trim(), ...snippets].filter(Boolean).join(' | ');
+  if (combined.length <= 700) return combined;
+  return `...${combined.slice(combined.length - 697)}`;
+}
+
+async function compactChatMemoryWithGemini(
+  apiKey: string | undefined,
+  model: string | undefined,
+  prevSummary: string,
+  droppedMessages: AiChatMessage[]
+): Promise<string> {
+  const fallback = compactChatMemoryLocally(prevSummary, droppedMessages);
+  if (!isGeminiAvailable(apiKey) || droppedMessages.length === 0) {
+    return fallback;
+  }
+  const transcript = droppedMessages
+    .map((m) => `${m.role === 'user' ? 'User' : 'Kuhu'}: ${m.text.slice(0, 260)}`)
+    .join('\n');
+  try {
+    const summary = await callGemini(
+      apiKey,
+      {
+        system_instruction: {
+          parts: [
+            {
+              text: 'Summarize ongoing health chat context in plain text (max 90 words, no markdown symbols, omit any personal names). Preserve user questions, logged symptom trends, and practical advice already given.',
+            },
+          ],
+        },
+        contents: [
+          {
+            parts: [
+              {
+                text: `Previous memory:\n${prevSummary || '(none)'}\n\nTurns to fold into memory:\n${transcript}`,
+              },
+            ],
+          },
+        ],
+      },
+      model
+    );
+    const cleaned = stripMarkdownForDisplay(summary).replace(/\s+/g, ' ').trim();
+    return cleaned ? cleaned.slice(0, 750) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function appendAndCompactAiMemory(
+  current: AiChatMemoryState,
+  addedMessages: AiChatMessage[],
+  opts?: { apiKey?: string; model?: string; forceGemini?: boolean }
+): Promise<AiChatMemoryState> {
+  const merged = [...current.messages, ...addedMessages];
+  if (merged.length <= AI_MEMORY_COMPACT_TRIGGER) {
+    return {
+      ...current,
+      messages: merged,
+    };
+  }
+
+  const splitIdx = merged.length - AI_MEMORY_RECENT_WINDOW;
+  const toCompact = merged.slice(0, splitIdx);
+  const recent = merged.slice(splitIdx);
+  const nextSummary =
+    opts?.forceGemini === false
+      ? compactChatMemoryLocally(current.compactedSummary, toCompact)
+      : await compactChatMemoryWithGemini(
+          opts?.apiKey,
+          opts?.model,
+          current.compactedSummary,
+          toCompact
+        );
+
+  return {
+    compactedSummary: nextSummary,
+    messages: recent,
+    compactedAt: new Date().toISOString(),
+    compactedTurnCount: current.compactedTurnCount + toCompact.length,
+  };
+}
+
 export async function askGeminiCoach(
   apiKey: string | undefined,
   question: string,
   prediction: CyclePrediction,
   logs: DailyLog[],
-  settings: UserSettings
+  settings: UserSettings,
+  memory?: AiChatMemoryState
 ): Promise<string> {
   const context = buildDeidentifiedCycleContext(prediction, logs, settings);
   const systemPrompt = [
     'You are Kuhu, a kind, scientifically grounded women’s cycle companion.',
     voiceInstruction(settings.copyTone),
     'Keep answers under 120 words in plain conversational text only—never use Markdown syntax like **, *, -, #, or backticks.',
+    'Use any prior conversation memory naturally without repeating what you already said.',
     'Never diagnose medical conditions; remind the user to check with a clinician for severe pain or persistent irregularity.',
   ].join(' ');
 
-  const raw = await callGemini(apiKey, {
-    system_instruction: { parts: [{ text: systemPrompt }] },
-    contents: [
-      {
-        parts: [
-          {
-            text: `Cycle context (anonymous):\n${context}\n\nQuestion:\n${question.trim()}`,
-          },
-        ],
-      },
-    ],
-  });
+  const memoryLines: string[] = [];
+  if (memory?.compactedSummary.trim()) {
+    memoryLines.push(`Compacted earlier memory:\n${memory.compactedSummary.trim()}`);
+  }
+  const recentTurns = (memory?.messages ?? []).slice(-AI_MEMORY_RECENT_WINDOW);
+  if (recentTurns.length > 0) {
+    const turnText = recentTurns
+      .map((m) => `${m.role === 'user' ? 'User' : 'Kuhu'}: ${m.text.slice(0, 320)}`)
+      .join('\n');
+    memoryLines.push(`Recent chat turns:\n${turnText}`);
+  }
+
+  const promptSections = [
+    `Cycle context (anonymous):\n${context}`,
+    ...(memoryLines.length > 0 ? [memoryLines.join('\n\n')] : []),
+    `Current message:\n${question.trim()}`,
+  ];
+
+  const raw = await callGemini(
+    apiKey,
+    {
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: [
+        {
+          parts: [
+            {
+              text: promptSections.join('\n\n'),
+            },
+          ],
+        },
+      ],
+    },
+    settings.geminiModel
+  );
   return stripMarkdownForDisplay(raw);
 }
 
@@ -322,7 +461,8 @@ export async function getDailyGeminiTip(
   todayDateKey: string
 ): Promise<string | null> {
   if (!isGeminiAvailable(apiKey)) return null;
-  const cacheSig = `${todayDateKey}:${prediction.currentPhase ?? 'none'}:${prediction.currentCycleDay ?? 'x'}:${logs.length}:${settings.copyTone}`;
+  const activeModel = resolveGeminiModel(settings.geminiModel);
+  const cacheSig = `${todayDateKey}:${prediction.currentPhase ?? 'none'}:${prediction.currentCycleDay ?? 'x'}:${logs.length}:${settings.copyTone}:${activeModel}`;
 
   try {
     const cachedRaw = localStorage.getItem(DAILY_TIP_CACHE_KEY);
@@ -338,16 +478,20 @@ export async function getDailyGeminiTip(
 
   try {
     const context = buildDeidentifiedCycleContext(prediction, logs, settings);
-    const tip = await callGemini(apiKey, {
-      system_instruction: {
-        parts: [
-          {
-            text: `You are Kuhu, a women's wellness companion. ${voiceInstruction(settings.copyTone)} Write ONE crisp insight tip (max 18 words, single sentence, no markdown or emojis) based on this de-identified cycle context.`,
-          },
-        ],
+    const tip = await callGemini(
+      apiKey,
+      {
+        system_instruction: {
+          parts: [
+            {
+              text: `You are Kuhu, a women's wellness companion. ${voiceInstruction(settings.copyTone)} Write ONE crisp insight tip (max 18 words, single sentence, no markdown or emojis) based on this de-identified cycle context.`,
+            },
+          ],
+        },
+        contents: [{ parts: [{ text: context }] }],
       },
-      contents: [{ parts: [{ text: context }] }],
-    });
+      activeModel
+    );
     const clean = stripMarkdownForDisplay(tip)
       .replace(/\s+/g, ' ')
       .replace(/^["']|["']$/g, '')
@@ -367,7 +511,8 @@ export async function getDailyGeminiTip(
 export async function parseCheckinWithGemini(
   apiKey: string | undefined,
   text: string,
-  base: DailyLog
+  base: DailyLog,
+  model?: string
 ): Promise<DailyLog> {
   const prompt = `Extract structured daily cycle log fields from this note into strict JSON matching:
 {
@@ -385,10 +530,14 @@ export async function parseCheckinWithGemini(
 Note: "${text.trim()}"`;
 
   try {
-    const raw = await callGemini(apiKey, {
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json' },
-    });
+    const raw = await callGemini(
+      apiKey,
+      {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json' },
+      },
+      model
+    );
     const parsed = JSON.parse(raw) as Partial<{
       flow: FlowIntensity;
       symptoms: string[];
@@ -530,7 +679,8 @@ export async function askCareAi(
   apiKey: string | undefined,
   question: string,
   snapshot: CareSnapshot,
-  selectedLog?: CareSanitizedLog
+  selectedLog?: CareSanitizedLog,
+  model?: string
 ): Promise<{ reply: string; mode: 'gemini' | 'offline' }> {
   if (!isGeminiAvailable(apiKey)) {
     return {
@@ -542,24 +692,28 @@ export async function askCareAi(
   const context = buildDeidentifiedCareContext(snapshot, selectedLog);
   const systemPrompt = [
     'You are Kuhu Care AI, guiding a trusted Care Circle helper (partner, family, or friend) on how to support someone warmly and practically.',
-    'Keep answers under 110 words, concrete, kind, and zero-jargon.',
+    'Keep answers under 110 words, concrete, kind, zero-jargon, and plain text without Markdown symbols.',
     'Never reveal or speculate on private notes, and never diagnose medical conditions; advise seeing a clinician for severe pain, fever, or soaking bleeding.',
   ].join(' ');
 
   try {
-    const reply = await callGemini(apiKey, {
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: [
-        {
-          parts: [
-            {
-              text: `De-identified cycle & care context:\n${context}\n\nHelper question:\n${question.trim()}`,
-            },
-          ],
-        },
-      ],
-    });
-    return { reply, mode: 'gemini' };
+    const reply = await callGemini(
+      apiKey,
+      {
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [
+          {
+            parts: [
+              {
+                text: `De-identified cycle & care context:\n${context}\n\nHelper question:\n${question.trim()}`,
+              },
+            ],
+          },
+        ],
+      },
+      model
+    );
+    return { reply: stripMarkdownForDisplay(reply), mode: 'gemini' };
   } catch {
     return {
       reply: answerCareAiOffline(question, snapshot, selectedLog),

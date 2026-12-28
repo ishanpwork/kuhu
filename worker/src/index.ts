@@ -29,8 +29,20 @@ interface StoredCareEvent {
   createdAt: string;
 }
 
-const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent';
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
+const ALLOWED_GEMINI_MODELS = new Set([
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+  'gemini-pro-latest',
+]);
+
+function getGeminiEndpoint(model?: unknown): string {
+  const selected =
+    typeof model === 'string' && ALLOWED_GEMINI_MODELS.has(model)
+      ? model
+      : DEFAULT_GEMINI_MODEL;
+  return `https://generativelanguage.googleapis.com/v1beta/models/${selected}:generateContent`;
+}
 
 function isOriginAllowed(origin: string | null, extraOrigins?: string): boolean {
   if (!origin) return false;
@@ -206,7 +218,7 @@ export default {
     if (parsed.system_instruction) sanitizedPayload.system_instruction = parsed.system_instruction;
     if (parsed.generationConfig) sanitizedPayload.generationConfig = parsed.generationConfig;
 
-    const upstream = await fetch(GEMINI_ENDPOINT, {
+    const upstream = await fetch(getGeminiEndpoint(parsed.model), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

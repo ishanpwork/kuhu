@@ -87,6 +87,48 @@ export interface TodayLayoutConfig {
   hidden: TodaySectionId[];
 }
 
+export type GeminiModelId =
+  | 'gemini-flash-lite-latest'
+  | 'gemini-flash-latest'
+  | 'gemini-pro-latest';
+
+export const GEMINI_MODEL_OPTIONS: {
+  id: GeminiModelId;
+  label: string;
+  desc: string;
+}[] = [
+  {
+    id: 'gemini-flash-lite-latest',
+    label: 'Flash Lite',
+    desc: 'Fastest & lightest (default)',
+  },
+  {
+    id: 'gemini-flash-latest',
+    label: 'Flash',
+    desc: 'Balanced speed & reasoning',
+  },
+  {
+    id: 'gemini-pro-latest',
+    label: 'Pro',
+    desc: 'Deepest analysis',
+  },
+];
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+  savedLogDate?: string;
+}
+
+export interface AiChatMemoryState {
+  compactedSummary: string;
+  messages: AiChatMessage[];
+  compactedAt?: string;
+  compactedTurnCount: number;
+}
+
 export interface UserSettings {
   displayName: string;
   customNote?: string;
@@ -105,6 +147,7 @@ export interface UserSettings {
   pinHash?: string; // salted SHA-256 hex if PIN lock enabled
   pinSalt?: string;
   geminiApiKey?: string; // optional BYOK key kept strictly on-device in IndexedDB
+  geminiModel?: GeminiModelId;
   lastBackupAt?: string; // ISO timestamp of last manual iCloud/Files backup
   backupSnoozedUntil?: string; // ISO timestamp if user tapped Later
   onboardingCompleted: boolean;

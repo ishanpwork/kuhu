@@ -1,12 +1,19 @@
 import { APP_CONFIG } from '../config/appConfig';
 import { addDays, todayKey } from './dates';
-import type { AppBackup, CyclePrediction, DailyLog, UserSettings } from '../types/cycle';
+import type {
+  AiChatMemoryState,
+  AppBackup,
+  CyclePrediction,
+  DailyLog,
+  UserSettings,
+} from '../types/cycle';
 
 const DB_NAME = 'flow_cycle_db';
 const DB_VERSION = 1;
 const STORE_LOGS = 'logs';
 const STORE_SETTINGS = 'settings';
 const SETTINGS_KEY = 'user_settings';
+const AI_CHAT_MEMORY_KEY = 'ai_chat_memory';
 
 export const DEFAULT_SETTINGS: UserSettings = {
   displayName: APP_CONFIG.defaultRecipientName,
@@ -117,6 +124,61 @@ export async function saveSettings(settings: UserSettings): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_SETTINGS, 'readwrite');
     tx.objectStore(STORE_SETTINGS).put(settings, SETTINGS_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export function createEmptyAiChatMemory(): AiChatMemoryState {
+  return {
+    compactedSummary: '',
+    messages: [],
+    compactedTurnCount: 0,
+  };
+}
+
+export async function loadAiChatMemory(): Promise<AiChatMemoryState> {
+  if (typeof indexedDB === 'undefined') {
+    return createEmptyAiChatMemory();
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_SETTINGS, 'readonly');
+    const req = tx.objectStore(STORE_SETTINGS).get(AI_CHAT_MEMORY_KEY);
+    req.onsuccess = () => {
+      const stored = req.result as Partial<AiChatMemoryState> | undefined;
+      if (!stored || !Array.isArray(stored.messages)) {
+        resolve(createEmptyAiChatMemory());
+        return;
+      }
+      resolve({
+        compactedSummary: typeof stored.compactedSummary === 'string' ? stored.compactedSummary : '',
+        messages: stored.messages,
+        compactedAt: typeof stored.compactedAt === 'string' ? stored.compactedAt : undefined,
+        compactedTurnCount: typeof stored.compactedTurnCount === 'number' ? stored.compactedTurnCount : 0,
+      });
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveAiChatMemory(memory: AiChatMemoryState): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_SETTINGS, 'readwrite');
+    tx.objectStore(STORE_SETTINGS).put(memory, AI_CHAT_MEMORY_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function clearAiChatMemory(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_SETTINGS, 'readwrite');
+    tx.objectStore(STORE_SETTINGS).delete(AI_CHAT_MEMORY_KEY);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

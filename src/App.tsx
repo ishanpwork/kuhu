@@ -1135,6 +1135,7 @@ export const App: React.FC = () => {
           logs={logs}
           prediction={prediction}
           settings={settings}
+          onUpdateSettings={handleUpdateSettings}
           onSaveLog={handleSaveLog}
           onOpenProfile={() => setTab('profile')}
           onClose={() => setShowAiModal(false)}

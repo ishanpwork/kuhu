@@ -27,13 +27,19 @@ import {
   revokeCareCircleOnRelay,
 } from '../lib/careCircle';
 import { parseCycleExportFiles } from '../lib/cycleImport';
-import { getGeminiProxyUrl, isGeminiAvailable } from '../lib/geminiAi';
-import { createEmptyLog, exportSafeBackupToDevice, hashPin } from '../lib/storage';
+import { getGeminiProxyUrl, isGeminiAvailable, resolveGeminiModel } from '../lib/geminiAi';
+import {
+  clearAiChatMemory,
+  createEmptyLog,
+  exportSafeBackupToDevice,
+  hashPin,
+} from '../lib/storage';
 import { formatShortDate, todayKey } from '../lib/dates';
 import { CareCircleInviteCard } from './CareCircleInviteCard';
 import { CycleRangePicker } from './CycleRangePicker';
 import {
   CARE_ROLE_LABELS,
+  GEMINI_MODEL_OPTIONS,
   GOAL_LABELS,
   type AppBackup,
   type BrandMode,
@@ -599,8 +605,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {openSection === 'ai' && (
           <div className="accordion-body">
             <p className="section-sub" style={{ marginBottom: 10 }}>
-              {'Kuhu AI is optional and needs your own free key from Google AI Studio. Without a key the app still works fully: tracking, predictions, imports and the offline check-in parser all run on your device. The key is stored only in this browser and is left out of exported backups. Prompts send only anonymous cycle phase and symptoms.'}
+              {'Kuhu AI is optional and needs your own free key from Google AI Studio. Without a key the app still works fully: tracking, predictions, imports and the offline check-in parser all run on your device. The key and chat memory stay only in this browser and are left out of exported backups. Prompts send only anonymous cycle phase and symptoms.'}
             </p>
+            <div style={{ marginBottom: 12 }}>
+              <span
+                style={{
+                  display: 'block',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  color: 'var(--ink-secondary)',
+                  marginBottom: 6,
+                }}
+              >
+                Gemini model
+              </span>
+              <div className="chip-group">
+                {GEMINI_MODEL_OPTIONS.map((opt) => {
+                  const selected = resolveGeminiModel(settings.geminiModel) === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`chip ${selected ? 'active fertile' : ''}`}
+                      onClick={() => {
+                        onUpdateSettings({ ...settings, geminiModel: opt.id });
+                        setStatusMsg(`Gemini model set to ${opt.label}.`);
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="section-sub" style={{ marginTop: 4 }}>
+                {
+                  GEMINI_MODEL_OPTIONS.find(
+                    (m) => m.id === resolveGeminiModel(settings.geminiModel)
+                  )?.desc
+                }
+              </p>
+            </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 type="password"
@@ -626,20 +670,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 Save
               </button>
             </div>
-            {settings.geminiApiKey && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              {settings.geminiApiKey && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ color: 'var(--accent-menstrual)' }}
+                  onClick={() => {
+                    setAiKeyDraft('');
+                    onUpdateSettings({ ...settings, geminiApiKey: undefined });
+                    setStatusMsg('Gemini API key cleared.');
+                  }}
+                >
+                  Remove key
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-ghost"
-                style={{ marginTop: 8, color: 'var(--accent-menstrual)' }}
-                onClick={() => {
-                  setAiKeyDraft('');
-                  onUpdateSettings({ ...settings, geminiApiKey: undefined });
-                  setStatusMsg('Gemini API key cleared.');
+                onClick={async () => {
+                  await clearAiChatMemory();
+                  setStatusMsg('On-device AI chat memory cleared.');
                 }}
               >
-                Remove key
+                Clear chat memory
               </button>
-            )}
+            </div>
           </div>
         )}
       </section>
