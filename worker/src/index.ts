@@ -137,6 +137,7 @@ function geminiCompatibleReply(text: string, meta: Record<string, unknown>): Rec
 function isOriginAllowed(origin: string | null, extraOrigins?: string): boolean {
   if (!origin) return false;
   if (origin === 'https://ishanpwork.github.io') return true;
+  if (/^https:\/\/([a-z0-9-]+\.)?getkuhu\.pages\.dev$/.test(origin)) return true;
   if (/^https:\/\/([a-z0-9-]+\.)?kuhu-dev\.(pages|hb-site\.workers)\.dev$/.test(origin)) return true;
   if (origin === 'https://kuhu-dev.hb-site.workers.dev') return true;
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
