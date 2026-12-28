@@ -611,6 +611,7 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
 
     const aiWithWorkerHtml = renderToStaticMarkup(
       React.createElement(KuhuAiModal, {
+        embedded: true,
         dateKey: '2026-04-01',
         logs,
         prediction: pred,
@@ -626,5 +627,7 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
     );
     expect(aiWithWorkerHtml).toContain('Llama 4 Scout');
     expect(aiWithWorkerHtml).toContain('Llama 3.3 70B');
+    expect(aiWithWorkerHtml).toContain('Kuhu Chat');
+    expect(aiWithWorkerHtml).toContain('chat-screen');
   });
 });

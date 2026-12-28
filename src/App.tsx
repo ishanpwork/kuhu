@@ -67,7 +67,7 @@ import {
 } from './lib/storage';
 import { GOAL_LABELS, type AppBackup, type DailyLog, type TodaySectionId, type UserGoal, type UserSettings } from './types/cycle';
 
-type TabKey = 'today' | 'insights' | 'profile';
+type TabKey = 'today' | 'chat' | 'insights' | 'profile';
 
 const HEADER_GOAL_LABELS: Record<UserGoal, string> = {
   track_cycle: 'Cycle',
@@ -89,7 +89,8 @@ export const App: React.FC = () => {
   const [selectedWeekDay, setSelectedWeekDay] = useState(todayKey);
   const [editingDate, setEditingDate] = useState<string | null>(null);
   const [logMode, setLogMode] = useState<'symptoms' | 'vitals'>('symptoms');
-  const [showAiModal, setShowAiModal] = useState(false);
+  const [homeChatDraft, setHomeChatDraft] = useState('');
+  const [pendingChatPrompt, setPendingChatPrompt] = useState<string | null>(null);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showRangeEditor, setShowRangeEditor] = useState(false);
@@ -814,27 +815,73 @@ export const App: React.FC = () => {
         );
       case 'whisper':
         return (
-          <section key="whisper" className="mascot-whisper-card" aria-label="Gauraiya daily whisper">
-            <div className="mascot-stage">
-              <MascotCompanion phase={prediction.currentPhase} size={58} />
+          <section key="whisper" className="mascot-whisper-card" aria-label="Gauraiya daily whisper and Kuhu Chat">
+            <div className="whisper-top-row">
+              <div className="mascot-stage">
+                <MascotCompanion phase={prediction.currentPhase} size={58} />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <h2 className="section-heading" style={{ fontSize: '1.05rem', marginBottom: 3 }}>
+                    {dailyNote.title}
+                  </h2>
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
+                    onClick={() => setTab('chat')}
+                  >
+                    <Sparkles size={13} aria-hidden="true" />
+                    Open chat
+                  </button>
+                </div>
+                <p className="section-sub">{dailyNote.body}</p>
+              </div>
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <h2 className="section-heading" style={{ fontSize: '1.05rem', marginBottom: 3 }}>
-                  {dailyNote.title}
-                </h2>
-                <button
-                  type="button"
-                  className="chip"
-                  style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.78rem' }}
-                  onClick={() => setShowAiModal(true)}
-                >
+
+            <form
+              className="home-chat-launcher"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = homeChatDraft.trim();
+                if (text) {
+                  setPendingChatPrompt(text);
+                  setHomeChatDraft('');
+                }
+                setTab('chat');
+              }}
+            >
+              <div className="home-chat-input-row">
+                <input
+                  type="text"
+                  className="home-chat-input"
+                  aria-label="Ask Kuhu on home"
+                  placeholder="Ask Kuhu anything about today, or type symptoms..."
+                  value={homeChatDraft}
+                  onChange={(e) => setHomeChatDraft(e.target.value)}
+                />
+                <button type="submit" className="home-chat-send-btn">
                   <Sparkles size={13} aria-hidden="true" />
-                  Ask AI
+                  Chat
                 </button>
               </div>
-              <p className="section-sub">{dailyNote.body}</p>
-            </div>
+              <div className="quick-chip-scroll">
+                {['Why might I feel this way?', 'Explain my current phase'].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 32, padding: '4px 11px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      setPendingChatPrompt(q);
+                      setTab('chat');
+                    }}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </form>
           </section>
         );
       case 'checkin':
@@ -865,8 +912,8 @@ export const App: React.FC = () => {
             type="button"
             className="ai-header-btn"
             aria-label="Open Kuhu AI chat"
-            title="Kuhu AI chat"
-            onClick={() => setShowAiModal(true)}
+            title="Kuhu Chat"
+            onClick={() => setTab('chat')}
           >
             <BotMessageSquare size={18} aria-hidden="true" />
           </button>
@@ -948,6 +995,23 @@ export const App: React.FC = () => {
           </>
         )}
 
+        {tab === 'chat' && (
+          <KuhuAiModal
+            embedded
+            dateKey={selectedWeekDay}
+            initialLog={logMap.get(selectedWeekDay)}
+            logs={logs}
+            prediction={prediction}
+            settings={settings}
+            pendingPrompt={pendingChatPrompt}
+            onConsumePendingPrompt={() => setPendingChatPrompt(null)}
+            onUpdateSettings={handleUpdateSettings}
+            onSaveLog={handleSaveLog}
+            onOpenProfile={() => setTab('profile')}
+            onClose={() => setTab('today')}
+          />
+        )}
+
         {tab === 'insights' && (
           <InsightsView
             logs={logs}
@@ -996,6 +1060,14 @@ export const App: React.FC = () => {
         >
           <House size={18} />
           <span>Home</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-btn ${tab === 'chat' ? 'active' : ''}`}
+          onClick={() => setTab('chat')}
+        >
+          <BotMessageSquare size={18} />
+          <span>Chat</span>
         </button>
         <button
           type="button"
@@ -1126,20 +1198,6 @@ export const App: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
-
-      {showAiModal && (
-        <KuhuAiModal
-          dateKey={selectedWeekDay}
-          initialLog={logMap.get(selectedWeekDay)}
-          logs={logs}
-          prediction={prediction}
-          settings={settings}
-          onUpdateSettings={handleUpdateSettings}
-          onSaveLog={handleSaveLog}
-          onOpenProfile={() => setTab('profile')}
-          onClose={() => setShowAiModal(false)}
-        />
       )}
 
       {/* Edit or initialize cycle length range anytime (or prompt older users) */}
