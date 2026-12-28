@@ -1085,7 +1085,7 @@ textarea:focus-visible {
 /* Toast */
 .toast-pill {
   position: fixed;
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  top: calc(14px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg-celestial);
@@ -1094,12 +1094,13 @@ textarea:focus-visible {
   border-radius: var(--radius-pill);
   font-size: 0.84rem;
   font-weight: 600;
-  z-index: 50;
+  z-index: 60;
   box-shadow: 0 10px 26px rgba(35, 27, 53, 0.24);
   white-space: nowrap;
   max-width: calc(100vw - 32px);
   overflow: hidden;
   text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 /* Floating Frosted Mulberry Pill Dock */
@@ -2058,3 +2059,68 @@ textarea:focus-visible {
 .cycle-overview .btn-secondary,.home-vitals-button{border-color:var(--border-strong)}
 .cycle-phase-label{margin:7px 0 4px}
 .cycle-phase-label.ovulation{color:var(--ink-primary)}
+
+/* Desktop Product Hunt companion rail (hidden on mobile & narrow viewports) */
+.desktop-ph-rail {
+  display: none;
+}
+
+@media (min-width: 1120px) {
+  .desktop-ph-rail {
+    display: block;
+    position: fixed;
+    left: calc(50% + 258px);
+    top: 28px;
+    width: 268px;
+    z-index: 15;
+  }
+  .desktop-ph-card {
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-lg);
+    padding: 18px;
+    box-shadow: var(--shadow-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .desktop-ph-badge {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-menstrual-soft);
+    color: var(--accent-menstrual);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .desktop-ph-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    line-height: 1.25;
+  }
+  .desktop-ph-copy {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--ink-secondary);
+  }
+  .desktop-ph-qr {
+    display: grid;
+    place-items: center;
+    padding: 8px 0 4px;
+  }
+  .desktop-ph-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--ink-secondary);
+  }
+}

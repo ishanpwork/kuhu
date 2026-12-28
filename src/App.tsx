@@ -14,6 +14,7 @@ import { MascotCompanion } from './components/MascotCompanion';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { PinLockScreen } from './components/PinLockScreen';
 import { ProfileView } from './components/ProfileView';
+import { QrCodeSvg } from './components/QrCodeSvg';
 import { PhaseIcon } from './components/SymbolIcons';
 import { parseIncomingShortcutUrl } from './lib/appleHealthBridge';
 import {
@@ -576,6 +577,12 @@ export const App: React.FC = () => {
         return Array.from(merged.values()).sort((a, b) => a.date.localeCompare(b.date));
       });
     }
+    try {
+      dismissRelease(window.localStorage);
+    } catch {
+      // ignore storage unavailable
+    }
+    setShowWhatsNew(false);
     setSettings(nextSettings);
     setUnlocked(true);
     setShowOnboarding(false);
@@ -585,6 +592,35 @@ export const App: React.FC = () => {
         ? `Welcome home, ${nextSettings.displayName}.`
         : 'Welcome home.'
     );
+  };
+
+  const handleOnboardingDemo = async () => {
+    const demoLogs = buildDemoLogs();
+    const demoSettings: UserSettings = {
+      ...settings,
+      onboardingCompleted: true,
+      namePromptCompleted: true,
+      careCirclePromptCompleted: true,
+      cycleLengthRangeConfigured: true,
+    };
+    await replaceAllData({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: demoSettings,
+      logs: demoLogs,
+    });
+    try {
+      dismissRelease(window.localStorage);
+    } catch {
+      // ignore storage unavailable
+    }
+    setShowWhatsNew(false);
+    setLogs(demoLogs);
+    setSettings(demoSettings);
+    setUnlocked(true);
+    setShowOnboarding(false);
+    setTab('today');
+    showToast('Sample cycles loaded — explore freely!');
   };
 
   if (loading) {
@@ -624,17 +660,46 @@ export const App: React.FC = () => {
     );
   }
 
+  const liveAppUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://ishanpwork.github.io/kuhu/';
+
+  const desktopInstallRail = (
+    <aside className="desktop-ph-rail no-print" aria-label="Install Kuhu on mobile">
+      <div className="desktop-ph-card">
+        <div className="desktop-ph-badge">100% Local · Free Forever</div>
+        <h2 className="desktop-ph-title">Open Kuhu on your phone</h2>
+        <p className="desktop-ph-copy">
+          Scan to install on iPhone Safari (<strong>Share → Add to Home Screen</strong>) or Android Chrome. Zero accounts, zero ads.
+        </p>
+        <div className="desktop-ph-qr">
+          <QrCodeSvg value={liveAppUrl} size={136} label="QR code to open Kuhu on your phone" />
+        </div>
+        <ul className="desktop-ph-list">
+          <li>All logs stay in on-device IndexedDB</li>
+          <li>E2EE 1-person Care Circle sharing</li>
+          <li>Imports Flo, CSV &amp; Apple Health XML</li>
+        </ul>
+      </div>
+    </aside>
+  );
+
   if (showOnboarding) {
     return (
-      <OnboardingFlow
-        initialSettings={settings}
-        onComplete={handleCompleteOnboarding}
-        onImportBackup={async (backup) => {
-          await handleImportBackup(backup);
-          setShowOnboarding(false);
-          setUnlocked(true);
-        }}
-      />
+      <>
+        <OnboardingFlow
+          initialSettings={settings}
+          onComplete={handleCompleteOnboarding}
+          onImportBackup={async (backup) => {
+            await handleImportBackup(backup);
+            setShowOnboarding(false);
+            setUnlocked(true);
+          }}
+          onTryDemo={handleOnboardingDemo}
+        />
+        {desktopInstallRail}
+      </>
     );
   }
 
@@ -949,6 +1014,7 @@ export const App: React.FC = () => {
           <span>Profile</span>
         </button>
       </nav>
+      {desktopInstallRail}
 
       {editingDate && (() => {
         const editingSummary = buildDaySummary(editingDate, logMap, prediction, today);

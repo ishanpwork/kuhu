@@ -30,7 +30,7 @@ interface StoredCareEvent {
 }
 
 const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent';
 
 function isOriginAllowed(origin: string | null, extraOrigins?: string): boolean {
   if (!origin) return false;

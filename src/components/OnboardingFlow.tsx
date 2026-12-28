@@ -23,6 +23,7 @@ interface OnboardingFlowProps {
   initialSettings: UserSettings;
   onComplete: (nextSettings: UserSettings, initialLogs: DailyLog[]) => Promise<void>;
   onImportBackup: (backup: AppBackup) => Promise<void>;
+  onTryDemo?: () => Promise<void>;
 }
 
 const GOAL_CARDS: Array<{ id: UserGoal; title: string; subtitle: string }> = [
@@ -52,6 +53,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   initialSettings,
   onComplete,
   onImportBackup,
+  onTryDemo,
 }) => {
   const [step, setStep] = useState<number>(0);
   const [displayName, setDisplayName] = useState(
@@ -258,6 +260,25 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 Let&apos;s set it up
                 <ArrowRight size={17} />
               </button>
+              {onTryDemo && (
+                <button
+                  type="button"
+                  className="btn-celestial-ghost"
+                  disabled={submitting}
+                  onClick={async () => {
+                    if (submitting) return;
+                    setSubmitting(true);
+                    try {
+                      await onTryDemo();
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                >
+                  <Sparkles size={16} />
+                  Preview with sample data
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-celestial-ghost"
