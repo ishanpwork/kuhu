@@ -6,6 +6,7 @@ import { buildInsightTickerItems } from './copy';
 import { App } from '../App';
 import { CycleRing } from '../components/CycleRing';
 import { KuhuAiModal } from '../components/KuhuAiModal';
+import { OnboardingFlow } from '../components/OnboardingFlow';
 import { RunningInsightTip } from '../components/RunningInsightTip';
 import {
   buildScriptableWidgetCode,
@@ -491,5 +492,32 @@ describe('Apple Health XML, Shortcuts & Watch/Widget Bridge', () => {
     );
     expect(aiModalHtml).not.toContain('type="password"');
     expect(aiModalHtml).not.toContain('gemini-key-inline');
+    // Unified single chat input works offline without two separate mode tabs
+    expect(aiModalHtml).toContain('Quick-logging works offline');
+    expect(aiModalHtml).not.toContain('Ask cycle coach');
+    expect(aiModalHtml).not.toContain('Smart chat-to-log');
+  });
+
+  it('ships launch-ready Open Graph metadata, current Worker Gemini model, and 1-tap onboarding demo', async () => {
+    const fsMod = (await import(/* @vite-ignore */ 'node:' + 'fs')) as {
+      readFileSync: (path: URL, encoding: 'utf8') => string;
+    };
+    const indexHtml = fsMod.readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    expect(indexHtml).toContain('property="og:image"');
+    expect(indexHtml).toContain('name="twitter:card"');
+
+    const workerSrc = fsMod.readFileSync(new URL('../../worker/src/index.ts', import.meta.url), 'utf8');
+    expect(workerSrc).not.toContain('gemini-2.5-flash');
+    expect(workerSrc).toContain('gemini-flash-lite-latest');
+
+    const onboardingHtml = renderToStaticMarkup(
+      React.createElement(OnboardingFlow, {
+        initialSettings: DEFAULT_SETTINGS,
+        onComplete: async () => {},
+        onImportBackup: async () => {},
+        onTryDemo: async () => {},
+      })
+    );
+    expect(onboardingHtml).toContain('Preview with sample data');
   });
 });

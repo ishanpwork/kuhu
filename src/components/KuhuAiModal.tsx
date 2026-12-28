@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Send, Sparkles, Wand2, X } from 'lucide-react';
+import { Check, Send, X } from 'lucide-react';
 import {
   askGeminiCoach,
   isGeminiAvailable,
@@ -27,6 +27,29 @@ const STARTER_PROMPTS = [
   'Warm drink & gentle movement ideas',
 ];
 
+function looksLikeQuestion(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.endsWith('?')) return true;
+  return /^(why|how|what|when|where|who|can|could|should|would|is|are|do|does|explain|tell|give|suggest|help)\b/i.test(
+    trimmed
+  );
+}
+
+function hasExtractedLogSignals(parsed: DailyLog, base: DailyLog): boolean {
+  return (
+    parsed.flow !== base.flow ||
+    parsed.symptoms.length > base.symptoms.length ||
+    parsed.moods.length > base.moods.length ||
+    (parsed.triggers?.length ?? 0) > (base.triggers?.length ?? 0) ||
+    (parsed.activities?.length ?? 0) > (base.activities?.length ?? 0) ||
+    parsed.bbtCelsius !== base.bbtCelsius ||
+    parsed.sleepHours !== base.sleepHours ||
+    parsed.waterLitres !== base.waterLitres ||
+    parsed.ovulationTest !== base.ovulationTest ||
+    parsed.pillTaken !== base.pillTaken
+  );
+}
+
 export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
   dateKey,
   initialLog,
@@ -37,46 +60,54 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
   onOpenProfile,
   onClose,
 }) => {
-  const [mode, setMode] = useState<'ask' | 'smart_log'>('ask');
+  const aiReady = isGeminiAvailable(settings.geminiApiKey);
   const [query, setQuery] = useState('');
   const [answer, setAnswer] = useState<string | null>(null);
   const [parsedPreview, setParsedPreview] = useState<DailyLog | null>(null);
-  const aiReady = isGeminiAvailable(settings.geminiApiKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleAsk = async (promptText?: string) => {
-    const q = (promptText ?? query).trim();
-    if (!q || busy) return;
-    if (!aiReady) {
-      setError('Add a Gemini key in Profile → Kuhu AI (Gemini), or use Smart chat-to-log offline.');
-      return;
-    }
+  const handleSubmit = async (promptText?: string) => {
+    const raw = (promptText ?? query).trim();
+    if (!raw || busy) return;
+
+    const base = initialLog ?? createEmptyLog(dateKey);
+    const offlineParsed = parseNaturalCheckinOffline(raw, base);
+    const isQuestion = looksLikeQuestion(raw);
 
     setBusy(true);
     setError(null);
+    setAnswer(null);
+    setParsedPreview(null);
+
     try {
-      const reply = await askGeminiCoach(settings.geminiApiKey, q, prediction, logs, settings);
-      setAnswer(reply);
+      if (isQuestion) {
+        if (hasExtractedLogSignals(offlineParsed, base)) {
+          setParsedPreview(offlineParsed);
+        }
+        if (aiReady) {
+          const reply = await askGeminiCoach(settings.geminiApiKey, raw, prediction, logs, settings);
+          setAnswer(reply);
+        } else if (!hasExtractedLogSignals(offlineParsed, base)) {
+          setError('Add a free Gemini key in Profile → Kuhu AI for Q&A, or type symptoms/vitals to log offline.');
+        }
+        return;
+      }
+
+      const parsed = aiReady
+        ? await parseCheckinWithGemini(settings.geminiApiKey, raw, base)
+        : offlineParsed;
+
+      if (hasExtractedLogSignals(parsed, base)) {
+        setParsedPreview(parsed);
+      } else if (aiReady) {
+        const reply = await askGeminiCoach(settings.geminiApiKey, raw, prediction, logs, settings);
+        setAnswer(reply);
+      } else {
+        setParsedPreview(parsed);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reach Gemini right now.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleParseLog = async () => {
-    const raw = query.trim();
-    if (!raw || busy) return;
-    const base = initialLog ?? createEmptyLog(dateKey);
-
-    setBusy(true);
-    setError(null);
-    try {
-      const result = aiReady
-        ? await parseCheckinWithGemini(settings.geminiApiKey, raw, base)
-        : parseNaturalCheckinOffline(raw, base);
-      setParsedPreview(result);
     } finally {
       setBusy(false);
     }
@@ -99,7 +130,9 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
                 Ask Kuhu AI
               </h2>
               <p className="section-sub">
-                {aiReady ? 'Gemini 2.5 Flash · De-identified' : 'Offline smart parser ready'}
+                {aiReady
+                  ? 'Ask anything or type how you feel to log'
+                  : 'Type how you feel to quick-log offline'}
               </p>
             </div>
           </div>
@@ -109,35 +142,12 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
         </div>
 
         <div className="sheet-body">
-          {/* Clean mode toggle */}
-          <div className="chip-group">
-            <button
-              type="button"
-              className={`chip ${mode === 'ask' ? 'active menstrual' : ''}`}
-              onClick={() => {
-                setMode('ask');
-                setError(null);
-              }}
+          {!aiReady && onOpenProfile && (
+            <div
+              className="bridge-guide-box"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
             >
-              <Sparkles size={14} />
-              Ask cycle coach
-            </button>
-            <button
-              type="button"
-              className={`chip ${mode === 'smart_log' ? 'active fertile' : ''}`}
-              onClick={() => {
-                setMode('smart_log');
-                setError(null);
-              }}
-            >
-              <Wand2 size={14} />
-              Smart chat-to-log
-            </button>
-          </div>
-
-          {!aiReady && mode === 'ask' && onOpenProfile && (
-            <div className="bridge-guide-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <span>AI chat needs a Gemini key in Profile settings.</span>
+              <span>Quick-logging works offline. Add a Gemini key in Profile for AI Q&amp;A.</span>
               <button
                 type="button"
                 className="chip active"
@@ -146,120 +156,104 @@ export const KuhuAiModal: React.FC<KuhuAiModalProps> = ({
                   onOpenProfile();
                 }}
               >
-                Open Profile
+                Profile
               </button>
             </div>
           )}
 
-          {mode === 'ask' && (
-            <>
-              <div className="quick-chip-scroll">
-                {STARTER_PROMPTS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    className="chip"
-                    onClick={() => {
-                      setQuery(p);
-                      void handleAsk(p);
-                    }}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
+          <div className="quick-chip-scroll">
+            {STARTER_PROMPTS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setQuery(p);
+                  void handleSubmit(p);
+                }}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
 
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  type="text"
-                  className="text-input"
-                  placeholder="Ask about cramps, phase, BBT, cravings..."
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void handleAsk();
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn-primary"
-                  style={{ flex: '0 0 auto' }}
-                  disabled={busy}
-                  onClick={() => void handleAsk()}
-                >
-                  <Send size={16} />
-                </button>
-              </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+            <textarea
+              rows={2}
+              className="textarea-input"
+              placeholder='Ask a question, or type e.g. "drawing pain, bloated, 1.5 L water"'
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSubmit();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ flex: '0 0 auto', minHeight: 44 }}
+              disabled={busy}
+              aria-label="Send"
+              onClick={() => void handleSubmit()}
+            >
+              <Send size={16} />
+            </button>
+          </div>
 
-              {answer && (
-                <div className="bridge-guide-box" style={{ color: 'var(--ink-primary)', whiteSpace: 'pre-line' }}>
-                  {answer}
-                </div>
-              )}
-            </>
+          {answer && (
+            <div className="bridge-guide-box" style={{ color: 'var(--ink-primary)', whiteSpace: 'pre-line' }}>
+              {answer}
+            </div>
           )}
 
-          {mode === 'smart_log' && (
-            <>
-              <textarea
-                rows={2}
-                className="textarea-input"
-                placeholder='Type naturally, e.g. "drawing pain, bloated, stress, walking, slept 7.5h, 1.5 L water, temp 36.7"'
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <button type="button" className="btn-secondary" disabled={busy} onClick={() => void handleParseLog()}>
-                <Wand2 size={16} />
-                {busy ? 'Reading note...' : 'Extract check-in fields'}
+          {parsedPreview && (
+            <div className="bridge-guide-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>Ready to save for {dateKey}:</strong>
+              <div className="chip-group">
+                {parsedPreview.flow !== 'none' && (
+                  <span className="chip active menstrual">Flow: {parsedPreview.flow}</span>
+                )}
+                {parsedPreview.symptoms.map((s) => (
+                  <span key={s} className="chip active">
+                    {s}
+                  </span>
+                ))}
+                {parsedPreview.moods.map((m) => (
+                  <span key={m} className="chip active">
+                    {m}
+                  </span>
+                ))}
+                {(parsedPreview.triggers ?? []).map((t) => (
+                  <span key={t} className="chip active">
+                    {t}
+                  </span>
+                ))}
+                {(parsedPreview.activities ?? []).map((a) => (
+                  <span key={a} className="chip active fertile">
+                    {a}
+                  </span>
+                ))}
+                {parsedPreview.bbtCelsius !== undefined && (
+                  <span className="chip active fertile">{parsedPreview.bbtCelsius}°C</span>
+                )}
+                {parsedPreview.sleepHours !== undefined && (
+                  <span className="chip active fertile">{parsedPreview.sleepHours}h sleep</span>
+                )}
+                {parsedPreview.waterLitres !== undefined && (
+                  <span className="chip active fertile">{parsedPreview.waterLitres} L water</span>
+                )}
+                {parsedPreview.ovulationTest !== 'none' && (
+                  <span className="chip active fertile">LH: {parsedPreview.ovulationTest}</span>
+                )}
+              </div>
+              <button type="button" className="btn-primary" onClick={() => void handleApplyParsed()}>
+                <Check size={16} />
+                Save to today
               </button>
-
-              {parsedPreview && (
-                <div className="bridge-guide-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <strong>Ready to save for {dateKey}:</strong>
-                  <div className="chip-group">
-                    {parsedPreview.flow !== 'none' && (
-                      <span className="chip active menstrual">Flow: {parsedPreview.flow}</span>
-                    )}
-                    {parsedPreview.symptoms.map((s) => (
-                      <span key={s} className="chip active">
-                        {s}
-                      </span>
-                    ))}
-                    {parsedPreview.moods.map((m) => (
-                      <span key={m} className="chip active">
-                        {m}
-                      </span>
-                    ))}
-                    {(parsedPreview.triggers ?? []).map((t) => (
-                      <span key={t} className="chip active">
-                        {t}
-                      </span>
-                    ))}
-                    {(parsedPreview.activities ?? []).map((a) => (
-                      <span key={a} className="chip active fertile">
-                        {a}
-                      </span>
-                    ))}
-                    {parsedPreview.bbtCelsius !== undefined && (
-                      <span className="chip active fertile">{parsedPreview.bbtCelsius}°C</span>
-                    )}
-                    {parsedPreview.sleepHours !== undefined && (
-                      <span className="chip active fertile">{parsedPreview.sleepHours}h sleep</span>
-                    )}
-                    {parsedPreview.waterLitres !== undefined && (
-                      <span className="chip active fertile">{parsedPreview.waterLitres} L water</span>
-                    )}
-                    {parsedPreview.ovulationTest !== 'none' && (
-                      <span className="chip active fertile">LH: {parsedPreview.ovulationTest}</span>
-                    )}
-                  </div>
-                  <button type="button" className="btn-primary" onClick={() => void handleApplyParsed()}>
-                    <Check size={16} />
-                    Save to today
-                  </button>
-                </div>
-              )}
-            </>
+            </div>
           )}
 
           {error && (
