@@ -16,11 +16,20 @@ import {
 } from '../types/cycle';
 import type { CareSanitizedLog, CareSnapshot } from './careCircle';
 
-export const DEFAULT_GEMINI_MODEL: GeminiModelId = 'gemini-flash-lite-latest';
+export const DEFAULT_GEMINI_MODEL: GeminiModelId = 'gemini-3.5-flash-lite';
 export const AI_MEMORY_RECENT_WINDOW = 6;
 export const AI_MEMORY_COMPACT_TRIGGER = 8;
 
 const VALID_GEMINI_MODELS = new Set<string>(GEMINI_MODEL_OPTIONS.map((m) => m.id));
+const LEGACY_GEMINI_ALIASES: Record<string, GeminiModelId> = {
+  'gemini-flash-lite-latest': 'gemini-3.5-flash-lite',
+  'gemini-flash-latest': 'gemini-3.8-flash',
+  'gemini-pro-latest': 'gemini-helium',
+};
+const GEMINI_RATE_LIMIT_FALLBACKS: readonly string[] = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+];
 const WORKERS_AI_MODEL_IDS = new Set<string>(
   GEMINI_MODEL_OPTIONS.filter((m) => m.provider === 'workers-ai').map((m) => m.id)
 );
@@ -30,6 +39,9 @@ export function isWorkersAiModel(model?: string): boolean {
 }
 
 export function resolveGeminiModel(model?: string): GeminiModelId {
+  if (model && model in LEGACY_GEMINI_ALIASES) {
+    return LEGACY_GEMINI_ALIASES[model];
+  }
   if (model && VALID_GEMINI_MODELS.has(model)) {
     return model as GeminiModelId;
   }
@@ -37,7 +49,11 @@ export function resolveGeminiModel(model?: string): GeminiModelId {
 }
 
 export function getGeminiEndpoint(model?: string): string {
-  const resolved = resolveGeminiModel(model);
+  const raw = model && model in LEGACY_GEMINI_ALIASES ? LEGACY_GEMINI_ALIASES[model] : model;
+  if (raw === 'gemini-3.1-flash-lite') {
+    return `https://generativelanguage.googleapis.com/v1beta/models/${raw}:generateContent`;
+  }
+  const resolved = resolveGeminiModel(raw);
   const geminiModel = isWorkersAiModel(resolved) ? DEFAULT_GEMINI_MODEL : resolved;
   return `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
 }
@@ -303,10 +319,9 @@ async function callGemini(
     throw new Error('Connect a Cloudflare Worker URL or add your Gemini API key in Profile settings.');
   }
 
-  // Open-source Llama 3.2 models always route through the Cloudflare Worker proxy when configured
+  // Open-source Llama models always route through the Cloudflare Worker proxy when configured
   const useProxy = Boolean(proxyUrl) && (wantsWorkersAi || !trimmedKey);
   const effectiveModel = !useProxy && wantsWorkersAi ? DEFAULT_GEMINI_MODEL : resolvedModel;
-  const endpoint = useProxy ? proxyUrl : getGeminiEndpoint(effectiveModel);
   const payload = useProxy ? { ...body, model: effectiveModel } : body;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -315,18 +330,39 @@ async function callGemini(
     headers['x-goog-api-key'] = trimmedKey;
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
+  const candidateModels = useProxy
+    ? [effectiveModel]
+    : [
+        effectiveModel,
+        ...GEMINI_RATE_LIMIT_FALLBACKS.filter((m) => m !== effectiveModel),
+      ];
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
+  let res: Response | null = null;
+  for (let i = 0; i < candidateModels.length; i += 1) {
+    const endpoint = useProxy ? proxyUrl : getGeminiEndpoint(candidateModels[i]);
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const retryable = res.status === 429 || res.status === 404 || res.status === 503;
+    if (res.ok || !retryable || i === candidateModels.length - 1) {
+      break;
+    }
+  }
+
+  if (!res || !res.ok) {
+    const errText = res ? await res.text().catch(() => '') : '';
+    const status = res?.status ?? 0;
+    if (status === 429) {
+      throw new Error(
+        'Gemini free-tier rate limit reached right now. Wait a few seconds and try again, or switch models above.'
+      );
+    }
     throw new Error(
-      res.status === 400 || res.status === 401 || res.status === 403
+      status === 400 || status === 401 || status === 403
         ? 'AI credentials were rejected. Check your API key or Worker settings in Profile.'
-        : `AI request failed (${res.status})${errText ? `: ${errText.slice(0, 100)}` : ''}`
+        : `AI request failed (${status})${errText ? `: ${errText.slice(0, 100)}` : ''}`
     );
   }
 
@@ -439,15 +475,15 @@ export async function appendAndCompactAiMemory(
   const toCompact = merged.slice(0, splitIdx);
   const recent = merged.slice(splitIdx);
   const nextSummary =
-    opts?.forceGemini === false
-      ? compactChatMemoryLocally(current.compactedSummary, toCompact)
-      : await compactChatMemoryWithGemini(
+    opts?.forceGemini === true
+      ? await compactChatMemoryWithGemini(
           opts?.apiKey,
           opts?.model,
           current.compactedSummary,
           toCompact,
           opts?.proxyUrl
-        );
+        )
+      : compactChatMemoryLocally(current.compactedSummary, toCompact);
 
   return {
     compactedSummary: nextSummary,

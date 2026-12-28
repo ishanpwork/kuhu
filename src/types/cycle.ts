@@ -88,9 +88,9 @@ export interface TodayLayoutConfig {
 }
 
 export type GeminiModelId =
-  | 'gemini-flash-lite-latest'
-  | 'gemini-flash-latest'
-  | 'gemini-pro-latest'
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.8-flash'
+  | 'gemini-helium'
   | 'llama-4-scout'
   | 'llama-3.3-70b';
 
@@ -113,22 +113,22 @@ export const GEMINI_MODEL_OPTIONS: {
     desc: 'Deep open-source · Llama Guard 3',
   },
   {
-    id: 'gemini-flash-lite-latest',
+    id: 'gemini-3.5-flash-lite',
     provider: 'gemini',
-    label: 'Flash Lite',
-    desc: 'Fastest & lightest (Gemini)',
+    label: 'Flash-Lite 3.5',
+    desc: 'Highest free-tier rate limits (default)',
   },
   {
-    id: 'gemini-flash-latest',
+    id: 'gemini-3.8-flash',
     provider: 'gemini',
-    label: 'Flash',
-    desc: 'Balanced speed & reasoning',
+    label: 'Flash 3.8',
+    desc: 'Balanced reasoning & speed',
   },
   {
-    id: 'gemini-pro-latest',
+    id: 'gemini-helium',
     provider: 'gemini',
-    label: 'Pro',
-    desc: 'Deepest analysis',
+    label: 'Helium',
+    desc: 'Deepest free-tier Gemini model',
   },
 ];
 
